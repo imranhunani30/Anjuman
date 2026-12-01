@@ -33,18 +33,25 @@ jobs:
         run: flutter analyze || true
 
       - name: Generate missing Android v2 embedding files
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           mkdir -p /tmp/backup
-          cp android/app/google-services.json /tmp/backup/google-services.json
           cp android/app/build.gradle.kts /tmp/backup/app_build.gradle.kts
           cp android/build.gradle.kts /tmp/backup/root_build.gradle.kts
           flutter create --platforms=android --project-name ngo_app .
-          cp /tmp/backup/google-services.json android/app/google-services.json
           cp /tmp/backup/app_build.gradle.kts android/app/build.gradle.kts
           cp /tmp/backup/root_build.gradle.kts android/build.gradle.kts
+          printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
 
       - name: Build Release APK
-        run: flutter build apk --release
+        run: |
+          flutter build apk --release \
+            --dart-define=FIREBASE_API_KEY=${{ secrets.FIREBASE_API_KEY }} \
+            --dart-define=FIREBASE_APP_ID=${{ secrets.FIREBASE_APP_ID }} \
+            --dart-define=FIREBASE_MESSAGING_SENDER_ID=${{ vars.FIREBASE_MESSAGING_SENDER_ID }} \
+            --dart-define=FIREBASE_PROJECT_ID=${{ vars.FIREBASE_PROJECT_ID }} \
+            --dart-define=FIREBASE_STORAGE_BUCKET=${{ vars.FIREBASE_STORAGE_BUCKET }}
 
       - name: Upload APK to Artifacts
         uses: actions/upload-artifact@v4
