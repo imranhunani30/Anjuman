@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import '../services/firestore_service.dart';
 import 'member_dashboard.dart';
 import 'create_ngo_screen.dart';
@@ -66,6 +67,61 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  void showSuperAdminDialog() {
+    final emailCtrl = TextEditingController();
+    final passCtrl = TextEditingController();
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Super Admin Login'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: emailCtrl,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(labelText: 'Super Admin Email'),
+            ),
+            TextField(
+              controller: passCtrl,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Password'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              try {
+                await FirebaseAuth.instance.signInWithEmailAndPassword(
+                  email: emailCtrl.text.trim(),
+                  password: passCtrl.text,
+                );
+                if (!ctx.mounted) return;
+                Navigator.pop(ctx);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const CreateNGOScreen()),
+                );
+              } on FirebaseAuthException catch (e) {
+                if (!ctx.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(e.message ?? 'Authentication failed')),
+                );
+              }
+            },
+            child: const Text('Login'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -94,12 +150,7 @@ class _LoginScreenState extends State<LoginScreen> {
           const SizedBox(height: 12),
           const Text('Forgot Password? Contact your NGO Admin.\nNGO Admin? Contact App Owner.', textAlign: TextAlign.center),
           TextButton(
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const CreateNGOScreen()),
-              );
-            },
+            onPressed: showSuperAdminDialog,
             child: const Text('Super Admin Login'),
           ),
         ]),
