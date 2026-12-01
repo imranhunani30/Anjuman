@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "959679830084",
+    "project_id": "ngo-app-ace77",
+    "storage_bucket": "ngo-app-ace77.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:959679830084:android:6546b44083b650550a4411",
+        "android_client_info": {
+          "package_name": "com.anjuman.ngo_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBqJv7KMh5dpeLcn6oRbSXSErXCicMoxLU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
