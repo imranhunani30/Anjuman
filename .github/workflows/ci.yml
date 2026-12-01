@@ -38,7 +38,7 @@ jobs:
           cp android/app/google-services.json /tmp/backup/google-services.json
           cp android/app/build.gradle.kts /tmp/backup/app_build.gradle.kts
           cp android/build.gradle.kts /tmp/backup/root_build.gradle.kts
-          flutter create --platforms=android .
+          flutter create --platforms=android --project-name ngo_app .
           cp /tmp/backup/google-services.json android/app/google-services.json
           cp /tmp/backup/app_build.gradle.kts android/app/build.gradle.kts
           cp /tmp/backup/root_build.gradle.kts android/build.gradle.kts
