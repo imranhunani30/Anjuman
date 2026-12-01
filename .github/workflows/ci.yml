@@ -1,8 +1,8 @@
 name: Build NGO App APK
 
 on:
-  push:
-    branches: [ main ]
+  # push:
+  #   branches: [ main ]
   workflow_dispatch:
 
 jobs:
@@ -52,16 +52,3 @@ jobs:
           name: ngo-app-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           retention-days: 30
-
-      - name: Create Release
-        if: github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: NGO App v1.0.${{ github.run_number }}
-          body: |
-            NGO Bachat Gat App - Release
-            Download app-release.apk below and install on Android phone.
-          files: build/app/outputs/flutter-apk/app-release.apk
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
