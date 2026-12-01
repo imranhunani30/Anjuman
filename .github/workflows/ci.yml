@@ -14,7 +14,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '17'
@@ -31,6 +31,17 @@ jobs:
 
       - name: Check Code
         run: flutter analyze || true
+
+      - name: Generate missing Android v2 embedding files
+        run: |
+          mkdir -p /tmp/backup
+          cp android/app/google-services.json /tmp/backup/google-services.json
+          cp android/app/build.gradle.kts /tmp/backup/app_build.gradle.kts
+          cp android/build.gradle.kts /tmp/backup/root_build.gradle.kts
+          flutter create --platforms=android .
+          cp /tmp/backup/google-services.json android/app/google-services.json
+          cp /tmp/backup/app_build.gradle.kts android/app/build.gradle.kts
+          cp /tmp/backup/root_build.gradle.kts android/build.gradle.kts
 
       - name: Build Release APK
         run: flutter build apk --release
