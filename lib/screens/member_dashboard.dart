@@ -3,7 +3,7 @@ import '../models/loan_model.dart';
 import '../models/transaction_model.dart';
 import '../services/auth_service.dart';
 import '../services/firestore_service.dart';
-import '../services/loan_calculator.dart';
+import '../services/loan_rules.dart';
 import '../theme/app_theme.dart';
 import '../utils/username_generator.dart';
 import 'change_password_dialog.dart';
@@ -241,6 +241,82 @@ class _MemberDashboardState extends State<MemberDashboard> {
                   ),
                 )
               else ...[
+                // Current Dues Banner (Shows unpaid arrears + current month right on login)
+                Builder(
+                  builder: (context) {
+                    final shareDue =
+                        (_summary?['shareDue'] as ShareDueSummary?) ?? ShareDueSummary.zero;
+                    final emiDue =
+                        (_summary?['emiDue'] as EmiDueSummary?) ?? EmiDueSummary.zero;
+                    final totalDueNow = shareDue.totalDue + emiDue.totalDue;
+                    final hasDues = totalDueNow > 0;
+                    final cardColor =
+                        hasDues ? AppTheme.pendingAmber : AppTheme.approveGreen;
+
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 16),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: cardColor.withOpacity(0.10),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: cardColor.withOpacity(0.45)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(
+                                hasDues
+                                    ? Icons.account_balance_wallet_outlined
+                                    : Icons.check_circle_outline,
+                                color: cardColor,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  hasDues
+                                      ? 'Total Amount Due (${AppFormatters.monthYearLabel(_selectedMonth)}): ${AppFormatters.currency(totalDueNow)}'
+                                      : 'All Dues Paid up to ${AppFormatters.monthYearLabel(_selectedMonth)}',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 15,
+                                    color: cardColor,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 16,
+                            runSpacing: 6,
+                            children: [
+                              Text(
+                                'Share Due: ${AppFormatters.currency(shareDue.totalDue)}'
+                                '${shareDue.previousArrears > 0 ? ' (₹${shareDue.previousArrears.toStringAsFixed(0)} old + ₹${shareDue.currentMonthDue.toStringAsFixed(0)} current)' : ''}',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              if ((_summary?['activeLoanCount'] as int? ?? 0) > 0)
+                                Text(
+                                  'Loan EMI Due: ${AppFormatters.currency(emiDue.totalDue)}'
+                                  '${emiDue.previousArrears > 0 ? ' (₹${emiDue.previousArrears.toStringAsFixed(0)} old + ₹${emiDue.currentMonthDue.toStringAsFixed(0)} current)' : ''}',
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+
                 // 4 Summary Cards
                 LayoutBuilder(
                   builder: (context, constraints) {
@@ -531,8 +607,7 @@ class _MemberDashboardState extends State<MemberDashboard> {
                               style: const TextStyle(fontWeight: FontWeight.w600),
                             ),
                             subtitle: Text(
-                              'Principal: ${AppFormatters.currency(e.principalAmount)} • '
-                              'Interest: ${AppFormatters.currency(e.interestAmount)}\n'
+                              'Principal: ${AppFormatters.currency(e.principalAmount)}\n'
                               'Date: ${AppFormatters.dateShort(e.paymentDate)} • Ref: ${e.transactionRef}',
                             ),
                             trailing: StatusBadge(status: e.status),

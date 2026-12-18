@@ -208,7 +208,7 @@ class _LoanRequestsScreenState extends State<LoanRequestsScreen> {
                           Text(
                             'Requested Amount: ${AppFormatters.currency(l.amount)} • '
                             'Tenure: ${l.tenureMonths} months • '
-                            'Est. EMI: ${AppFormatters.currency(l.baseEmi)}',
+                            'Monthly EMI: ${AppFormatters.currency(l.baseEmi)} (Interest-Free)',
                             style: const TextStyle(fontWeight: FontWeight.w600),
                           ),
                           Text(

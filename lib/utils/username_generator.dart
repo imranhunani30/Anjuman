@@ -52,6 +52,30 @@ class AppFormatters {
     return false;
   }
 
+  /// Parses 'yyyy-MM' or 'MMM-yyyy' into the first day of that month.
+  static DateTime parseMonthDate(
+    String? storedMonthKey,
+    String? storedMonthYear,
+    DateTime fallback,
+  ) {
+    if (storedMonthKey != null &&
+        RegExp(r'^\d{4}-\d{2}$').hasMatch(storedMonthKey.trim())) {
+      final parts = storedMonthKey.trim().split('-');
+      final y = int.tryParse(parts[0]);
+      final m = int.tryParse(parts[1]);
+      if (y != null && m != null && m >= 1 && m <= 12) {
+        return DateTime(y, m, 1);
+      }
+    }
+    if (storedMonthYear != null && storedMonthYear.trim().isNotEmpty) {
+      try {
+        final dt = DateFormat('MMM-yyyy').parseStrict(storedMonthYear.trim());
+        return DateTime(dt.year, dt.month, 1);
+      } catch (_) {}
+    }
+    return DateTime(fallback.year, fallback.month, 1);
+  }
+
   static String generateTransactionRef(String prefix) {
     final now = DateTime.now().millisecondsSinceEpoch;
     final rnd = Random.secure().nextInt(9000) + 1000;

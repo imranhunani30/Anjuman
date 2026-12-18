@@ -12,7 +12,7 @@ class FinancialSettingsModel {
 
   // Loan EMI settings
   final double defaultEmiAmount;
-  final String emiCalculationMode; // 'tenure' | 'flat_interest' | 'reducing_interest' | 'fixed_emi'
+  final String emiCalculationMode; // 'tenure' | 'fixed_emi'
   final String emiFrequency; // 'Monthly'
   final int defaultRepaymentMonths;
   final double interestRatePercent;
@@ -21,6 +21,7 @@ class FinancialSettingsModel {
 
   // Loan amount & eligibility settings
   final double defaultLoanAmount;
+  final bool lockLoanAmountToDefault;
   final double minLoanAmount;
   final double maxLoanAmount;
   final int maxActiveLoansPerMember;
@@ -35,13 +36,14 @@ class FinancialSettingsModel {
     this.allowPartialOrExtraShare = true,
     this.allowMultipleSharesPerMonth = false,
     this.defaultEmiAmount = 0,
-    this.emiCalculationMode = 'reducing_interest',
+    this.emiCalculationMode = 'tenure',
     this.emiFrequency = 'Monthly',
     this.defaultRepaymentMonths = 12,
     this.interestRatePercent = 0,
     this.emiDueDay = 10,
     this.allowMultipleEmiPerMonth = true,
     this.defaultLoanAmount = 10000,
+    this.lockLoanAmountToDefault = false,
     this.minLoanAmount = 1000,
     this.maxLoanAmount = 50000,
     this.maxActiveLoansPerMember = 1,
@@ -72,13 +74,14 @@ class FinancialSettingsModel {
       allowPartialOrExtraShare: d['allowPartialOrExtraShare'] ?? true,
       allowMultipleSharesPerMonth: d['allowMultipleSharesPerMonth'] ?? false,
       defaultEmiAmount: (d['defaultEmiAmount'] as num?)?.toDouble() ?? 0,
-      emiCalculationMode: (d['emiCalculationMode'] ?? 'reducing_interest').toString(),
+      emiCalculationMode: (d['emiCalculationMode'] ?? 'tenure').toString(),
       emiFrequency: (d['emiFrequency'] ?? 'Monthly').toString(),
       defaultRepaymentMonths: (d['defaultRepaymentMonths'] as num?)?.toInt() ?? 12,
       interestRatePercent: (d['interestRatePercent'] as num?)?.toDouble() ?? 0,
       emiDueDay: (d['emiDueDay'] as num?)?.toInt() ?? 10,
       allowMultipleEmiPerMonth: d['allowMultipleEmiPerMonth'] ?? true,
       defaultLoanAmount: (d['defaultLoanAmount'] as num?)?.toDouble() ?? 10000,
+      lockLoanAmountToDefault: d['lockLoanAmountToDefault'] == true,
       minLoanAmount: (d['minLoanAmount'] as num?)?.toDouble() ?? 1000,
       maxLoanAmount: (d['maxLoanAmount'] as num?)?.toDouble() ?? 50000,
       maxActiveLoansPerMember: (d['maxActiveLoansPerMember'] as num?)?.toInt() ?? 1,
@@ -102,6 +105,7 @@ class FinancialSettingsModel {
         'emiDueDay': emiDueDay,
         'allowMultipleEmiPerMonth': allowMultipleEmiPerMonth,
         'defaultLoanAmount': defaultLoanAmount,
+        'lockLoanAmountToDefault': lockLoanAmountToDefault,
         'minLoanAmount': minLoanAmount,
         'maxLoanAmount': maxLoanAmount,
         'maxActiveLoansPerMember': maxActiveLoansPerMember,

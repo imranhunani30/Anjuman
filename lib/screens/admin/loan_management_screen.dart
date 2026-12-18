@@ -77,8 +77,8 @@ class _LoanManagementScreenState extends State<LoanManagementScreen> {
                       ),
                       subtitle: Text(
                         'Remaining: ${AppFormatters.currency(l.remainingBalance)} • '
-                        'EMI: ${AppFormatters.currency(l.baseEmi)} • '
-                        'Interest: ${l.interestRatePercent}%',
+                        'Monthly EMI: ${AppFormatters.currency(l.baseEmi)} • '
+                        'Interest-Free',
                       ),
                       trailing: StatusBadge(status: l.status),
                       children: [
@@ -89,7 +89,6 @@ class _LoanManagementScreenState extends State<LoanManagementScreen> {
                             children: [
                               Text(
                                 'Principal Paid: ${AppFormatters.currency(l.principalPaid)} • '
-                                'Interest Paid: ${AppFormatters.currency(l.interestPaid)} • '
                                 'Fees Paid: ${AppFormatters.currency(l.feePaid)}',
                                 style: const TextStyle(fontWeight: FontWeight.w500),
                               ),
@@ -114,8 +113,7 @@ class _LoanManagementScreenState extends State<LoanManagementScreen> {
                                     ),
                                     subtitle: Text(
                                       'Due: ${AppFormatters.dateShort(inst.dueDate)} • '
-                                      'Principal: ${AppFormatters.currency(inst.principalComponent)} + '
-                                      'Interest: ${AppFormatters.currency(inst.interestComponent)}',
+                                      'Principal: ${AppFormatters.currency(inst.principalComponent)}',
                                     ),
                                     trailing: Row(
                                       mainAxisSize: MainAxisSize.min,

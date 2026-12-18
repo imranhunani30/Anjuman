@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import '../../models/loan_model.dart';
 import '../../services/auth_service.dart';
 import '../../services/firestore_service.dart';
-import '../../services/loan_calculator.dart';
+import '../../services/loan_rules.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/username_generator.dart';
 
@@ -25,8 +25,10 @@ class _EmiCollectionScreenState extends State<EmiCollectionScreen> {
   DateTime _selectedMonth = DateTime(DateTime.now().year, DateTime.now().month, 1);
   String _search = '';
 
-  Future<void> _collectEmi(LoanModel loan) async {
-    final suggested = loan.baseEmi > 0 ? loan.baseEmi : loan.remainingBalance;
+  Future<void> _collectEmi(LoanModel loan, EmiDueSummary emiDue) async {
+    final suggested = emiDue.suggestedCollectAmount > 0
+        ? emiDue.suggestedCollectAmount
+        : (loan.baseEmi > 0 ? loan.baseEmi : loan.remainingBalance);
     final amountCtrl = TextEditingController(text: suggested.toStringAsFixed(0));
     final feeCtrl = TextEditingController(text: '0');
     final remarksCtrl = TextEditingController();
@@ -39,14 +41,13 @@ class _EmiCollectionScreenState extends State<EmiCollectionScreen> {
         builder: (ctx, setLocal) {
           final amt = double.tryParse(amountCtrl.text.trim()) ?? 0;
           final fee = double.tryParse(feeCtrl.text.trim()) ?? 0;
-          final split = LoanCalculator.splitPayment(
+          final split = LoanRules.allocatePayment(
             totalReceived: amt,
             remainingPrincipal: loan.remainingBalance,
-            annualInterestRatePercent: loan.interestRatePercent,
-            emiCalculationMode: loan.emiCalculationMode,
-            originalPrincipal: loan.amount,
             feeAmount: fee,
           );
+          final isForeclosure =
+              (amt - fee) >= loan.remainingBalance - 0.01 && amt > 0;
 
           return AlertDialog(
             title: Text('Collect EMI — ${loan.memberName} (${loan.memberUsername})'),
@@ -63,19 +64,62 @@ class _EmiCollectionScreenState extends State<EmiCollectionScreen> {
                       'Remaining Principal: ${AppFormatters.currency(loan.remainingBalance)}',
                       style: const TextStyle(fontSize: 13, color: AppTheme.textSecondary),
                     ),
+                    if (emiDue.totalDue > 0) ...[
+                      const SizedBox(height: 6),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: AppTheme.pendingAmber.withOpacity(0.1),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          'EMI Due: ${AppFormatters.currency(emiDue.totalDue)}'
+                          '${emiDue.previousArrears > 0 ? '\n(${AppFormatters.currency(emiDue.previousArrears)} old + ${AppFormatters.currency(emiDue.currentMonthDue)} current)' : ''}',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.pendingAmber,
+                          ),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 12),
                     TextFormField(
                       controller: amountCtrl,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
                       onChanged: (_) => setLocal(() {}),
-                      decoration: const InputDecoration(labelText: 'EMI Amount Received (₹) *'),
+                      decoration: InputDecoration(
+                        labelText: 'EMI Amount Received (₹) *',
+                        helperText:
+                            'Monthly EMI: ${AppFormatters.currency(loan.baseEmi)} (edit digits to pay extra or foreclose)',
+                      ),
                       validator: (v) {
                         final n = double.tryParse(v?.trim() ?? '');
                         if (n == null || n <= 0) return 'Enter amount > 0';
+                        if (n - fee > loan.remainingBalance + 0.01) {
+                          return 'Exceeds remaining loan (${AppFormatters.currency(loan.remainingBalance)})';
+                        }
                         return null;
                       },
                     ),
-                    const SizedBox(height: 10),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        icon: const Icon(Icons.done_all, size: 17),
+                        label: Text(
+                          'Pay Full Balance (${AppFormatters.currency(loan.remainingBalance)}) — Foreclose',
+                        ),
+                        onPressed: () {
+                          amountCtrl.text =
+                              (loan.remainingBalance + fee).toStringAsFixed(0);
+                          if (remarksCtrl.text.trim().isEmpty) {
+                            remarksCtrl.text = 'Loan Foreclosure';
+                          }
+                          setLocal(() {});
+                        },
+                      ),
+                    ),
                     TextFormField(
                       controller: feeCtrl,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -84,13 +128,15 @@ class _EmiCollectionScreenState extends State<EmiCollectionScreen> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'Principal: ${AppFormatters.currency(split.principalComponent)} • '
-                      'Interest: ${AppFormatters.currency(split.interestComponent)} • '
-                      'Fee: ${AppFormatters.currency(split.feeComponent)}',
-                      style: const TextStyle(
+                      'Principal Reduction: ${AppFormatters.currency(split.principalComponent)} • '
+                      'Fee: ${AppFormatters.currency(split.feeComponent)}'
+                      '${isForeclosure ? '\nLoan will be marked COMPLETED (Foreclosed)!' : ''}',
+                      style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
-                        color: AppTheme.primaryTeal,
+                        color: isForeclosure
+                            ? AppTheme.approveGreen
+                            : AppTheme.primaryTeal,
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -150,7 +196,7 @@ class _EmiCollectionScreenState extends State<EmiCollectionScreen> {
                     );
                   }
                 },
-                child: const Text('Mark EMI Paid'),
+                child: Text(isForeclosure ? 'Foreclose & Mark Paid' : 'Mark EMI Paid'),
               ),
             ],
           );
@@ -216,6 +262,10 @@ class _EmiCollectionScreenState extends State<EmiCollectionScreen> {
                 separatorBuilder: (_, __) => const SizedBox(height: 8),
                 itemBuilder: (context, i) {
                   final l = loans[i];
+                  final emiDue = LoanRules.calculateEmiDue(
+                    activeLoan: l,
+                    targetMonth: _selectedMonth,
+                  );
                   return Card(
                     child: ListTile(
                       leading: const CircleAvatar(
@@ -227,13 +277,24 @@ class _EmiCollectionScreenState extends State<EmiCollectionScreen> {
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                       subtitle: Text(
-                        'Remaining: ${AppFormatters.currency(l.remainingBalance)} • '
-                        'Suggested EMI: ${AppFormatters.currency(l.baseEmi)}',
+                        'Remaining Loan: ${AppFormatters.currency(l.remainingBalance)} • '
+                        'Monthly EMI: ${AppFormatters.currency(l.baseEmi)}\n'
+                        '${emiDue.totalDue > 0 ? 'Due (${AppFormatters.monthYearLabel(_selectedMonth)}): ${AppFormatters.currency(emiDue.totalDue)}${emiDue.previousArrears > 0 ? ' (${AppFormatters.currency(emiDue.previousArrears)} old + ${AppFormatters.currency(emiDue.currentMonthDue)} current)' : ''}' : 'No overdue EMI for ${AppFormatters.monthYearLabel(_selectedMonth)}'}',
+                        style: TextStyle(
+                          color: emiDue.totalDue > 0
+                              ? AppTheme.pendingAmber
+                              : AppTheme.textSecondary,
+                          fontWeight: emiDue.totalDue > 0
+                              ? FontWeight.w600
+                              : FontWeight.normal,
+                        ),
                       ),
                       trailing: ElevatedButton(
                         style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryBlue),
-                        onPressed: () => _collectEmi(l),
-                        child: const Text('Collect EMI'),
+                        onPressed: () => _collectEmi(l, emiDue),
+                        child: Text(emiDue.totalDue > 0
+                            ? 'Collect ${AppFormatters.currency(emiDue.totalDue)}'
+                            : 'Collect EMI'),
                       ),
                     ),
                   );

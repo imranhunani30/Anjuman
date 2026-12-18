@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ngo_app/models/financial_settings_model.dart';
-import 'package:ngo_app/services/loan_calculator.dart';
+import 'package:ngo_app/models/loan_model.dart';
+import 'package:ngo_app/models/transaction_model.dart';
+import 'package:ngo_app/services/loan_rules.dart';
 import 'package:ngo_app/utils/username_generator.dart';
 
 void main() {
@@ -40,12 +42,11 @@ void main() {
     });
   });
 
-  group('LoanCalculator', () {
+  group('LoanRules (Interest-Free Pooled Fund)', () {
     final settings = FinancialSettingsModel(
-      defaultShareAmount: 500,
+      defaultShareAmount: 1000,
       shareEffectiveDate: DateTime(2026, 1, 1),
-      emiCalculationMode: 'reducing_interest',
-      interestRatePercent: 12,
+      emiCalculationMode: 'tenure',
       defaultRepaymentMonths: 12,
       minLoanAmount: 5000,
       maxLoanAmount: 50000,
@@ -54,21 +55,17 @@ void main() {
       requireSufficientAnjumanBalance: true,
     );
 
-    test('splits EMI payment into interest, fee, and principal components', () {
-      final breakdown = LoanCalculator.splitPayment(
-        totalReceived: 2200,
+    test('allocates EMI payment directly to principal without interest', () {
+      final allocation = LoanRules.allocatePayment(
+        totalReceived: 2000,
         remainingPrincipal: 10000,
-        annualInterestRatePercent: 12,
-        emiCalculationMode: 'reducing_interest',
-        feeAmount: 50,
       );
-      expect(breakdown.feeComponent, 50);
-      expect(breakdown.interestComponent, 100);
-      expect(breakdown.principalComponent, 2050);
+      expect(allocation.principalComponent, 2000);
+      expect(allocation.feeComponent, 0);
     });
 
-    test('blocks eligibility when active loan exists or balance insufficient', () {
-      final blockedByActive = LoanCalculator.checkEligibility(
+    test('blocks eligibility when active loan exists or pooled balance insufficient', () {
+      final blockedByActive = LoanRules.checkEligibility(
         settings: settings,
         anjumanAvailableBalance: 100000,
         memberActiveLoanCount: 1,
@@ -78,7 +75,7 @@ void main() {
       );
       expect(blockedByActive.eligible, isFalse);
 
-      final blockedByBalance = LoanCalculator.checkEligibility(
+      final blockedByBalance = LoanRules.checkEligibility(
         settings: settings,
         anjumanAvailableBalance: 10000,
         memberActiveLoanCount: 0,
@@ -88,7 +85,7 @@ void main() {
       );
       expect(blockedByBalance.eligible, isFalse);
 
-      final allowed = LoanCalculator.checkEligibility(
+      final allowed = LoanRules.checkEligibility(
         settings: settings,
         anjumanAvailableBalance: 40000,
         memberActiveLoanCount: 0,
@@ -99,19 +96,113 @@ void main() {
       expect(allowed.eligible, isTrue);
     });
 
-    test('generates full repayment schedule matching principal sum', () {
-      final schedule = LoanCalculator.generateSchedule(
+    test('generates interest-free repayment schedule matching principal sum', () {
+      final schedule = LoanRules.generateSchedule(
         principal: 12000,
         tenureMonths: 12,
         settings: settings,
         startDate: DateTime(2026, 1, 1),
       );
       expect(schedule.length, 12);
+      expect(schedule.first.emiAmount, 1000);
+      expect(schedule.first.interestComponent, 0);
       final totalPrincipal = schedule.fold<double>(
         0,
         (sum, item) => sum + item.principalComponent,
       );
       expect(totalPrincipal.round(), 12000);
+    });
+
+    test('distributes 40000 across 20 months into 2000 monthly interest-free EMI', () {
+      final emi = LoanRules.calculateMonthlyEmi(
+        principal: 40000,
+        tenureMonths: 20,
+        settings: settings,
+      );
+      expect(emi, 2000);
+    });
+
+    test('accumulates unpaid past month share with current month (1000 + 1000 = 2000)', () {
+      final dueUnpaid = LoanRules.calculateShareDue(
+        memberJoinedAt: DateTime(2026, 11, 5),
+        targetMonth: DateTime(2026, 12, 1),
+        settings: settings,
+        shareEntries: const [],
+      );
+      expect(dueUnpaid.previousArrears, 1000);
+      expect(dueUnpaid.currentMonthDue, 1000);
+      expect(dueUnpaid.totalDue, 2000);
+
+      final dueAfterCatchUp = LoanRules.calculateShareDue(
+        memberJoinedAt: DateTime(2026, 11, 5),
+        targetMonth: DateTime(2026, 12, 1),
+        settings: settings,
+        shareEntries: [
+          LedgerEntryModel(
+            id: 's1',
+            type: 'Share In',
+            amount: 2000,
+            principalAmount: 0,
+            interestAmount: 0,
+            feeAmount: 0,
+            memberUsername: 'AEAB0001',
+            memberName: 'Member One',
+            monthKey: '2026-12',
+            monthYear: 'Dec-2026',
+            transactionRef: 'SHR-1',
+            status: 'Paid',
+            remarks: '',
+            recordedBy: 'AdminAEAB0000',
+            paymentDate: DateTime(2026, 12, 10),
+            createdAt: DateTime(2026, 12, 10),
+          ),
+        ],
+      );
+      expect(dueAfterCatchUp.totalDue, 0);
+    });
+
+    test('calculates cumulative EMI due and full foreclosure payoff', () {
+      final schedule = LoanRules.generateSchedule(
+        principal: 40000,
+        tenureMonths: 20,
+        settings: settings,
+        startDate: DateTime(2026, 10, 1),
+      );
+      final loan = LoanModel(
+        id: 'l1',
+        ngoId: 'aeab',
+        anjumanName: 'Anjuman',
+        memberUsername: 'AEAB0001',
+        memberName: 'Member One',
+        amount: 40000,
+        remainingBalance: 10000,
+        tenureMonths: 20,
+        baseEmi: 2000,
+        interestRatePercent: 0,
+        emiCalculationMode: 'tenure',
+        principalPaid: 30000, // 15 installments paid
+        interestPaid: 0,
+        feePaid: 0,
+        status: 'Active',
+        purpose: '',
+        declineReason: '',
+        requestedAt: DateTime(2026, 10, 1),
+        schedule: schedule,
+      );
+      // 17th scheduled installment month = Mar 2028 (16 past + 1 current = 34000 expected - 30000 paid = 4000 due)
+      final emiDue = LoanRules.calculateEmiDue(
+        activeLoan: loan,
+        targetMonth: DateTime(2028, 3, 1),
+      );
+      expect(emiDue.previousArrears, 2000);
+      expect(emiDue.currentMonthDue, 2000);
+      expect(emiDue.totalDue, 4000);
+
+      final foreclose = LoanRules.allocatePayment(
+        totalReceived: 10000,
+        remainingPrincipal: loan.remainingBalance,
+      );
+      expect(foreclose.principalComponent, 10000);
     });
   });
 }

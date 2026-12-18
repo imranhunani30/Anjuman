@@ -111,7 +111,7 @@ class LoanModel {
       tenureMonths: (d['tenureMonths'] as num?)?.toInt() ?? 12,
       baseEmi: (d['baseEmi'] as num?)?.toDouble() ?? 0,
       interestRatePercent: (d['interestRatePercent'] as num?)?.toDouble() ?? 0,
-      emiCalculationMode: (d['emiCalculationMode'] ?? 'reducing_interest').toString(),
+      emiCalculationMode: (d['emiCalculationMode'] ?? 'tenure').toString(),
       principalPaid: (d['principalPaid'] as num?)?.toDouble() ?? 0,
       interestPaid: (d['interestPaid'] as num?)?.toDouble() ?? 0,
       feePaid: (d['feePaid'] as num?)?.toDouble() ?? 0,

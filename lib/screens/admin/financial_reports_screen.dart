@@ -281,7 +281,7 @@ class _FinancialReportsScreenState extends State<FinancialReportsScreen> {
                           ),
                           subtitle: Text(
                             'Ref: ${e.transactionRef} • Date: ${AppFormatters.dateShort(e.paymentDate)}'
-                            '${e.type == 'EMI In' ? '\nPrincipal: ${AppFormatters.currency(e.principalAmount)}, Interest: ${AppFormatters.currency(e.interestAmount)}, Fee: ${AppFormatters.currency(e.feeAmount)}' : ''}'
+                            '${e.type == 'EMI In' ? '\nPrincipal: ${AppFormatters.currency(e.principalAmount)}, Fee: ${AppFormatters.currency(e.feeAmount)}' : ''}'
                             '${e.remarks.isNotEmpty ? '\nRemarks: ${e.remarks}' : ''}',
                           ),
                           trailing: Text(

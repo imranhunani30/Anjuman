@@ -30,15 +30,15 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
 
   // EMI settings controllers
   final _defaultEmiCtrl = TextEditingController();
-  String _emiCalculationMode = 'reducing_interest';
+  String _emiCalculationMode = 'tenure';
   String _emiFrequency = 'Monthly';
   final _defaultTenureCtrl = TextEditingController();
-  final _interestRateCtrl = TextEditingController();
   final _emiDueDayCtrl = TextEditingController();
   bool _allowMultipleEmiPerMonth = true;
 
   // Loan amount & eligibility controllers
   final _defaultLoanCtrl = TextEditingController();
+  bool _lockLoanAmountToDefault = false;
   final _minLoanCtrl = TextEditingController();
   final _maxLoanCtrl = TextEditingController();
   final _maxActiveLoansCtrl = TextEditingController();
@@ -56,7 +56,6 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
     _defaultShareCtrl.dispose();
     _defaultEmiCtrl.dispose();
     _defaultTenureCtrl.dispose();
-    _interestRateCtrl.dispose();
     _emiDueDayCtrl.dispose();
     _defaultLoanCtrl.dispose();
     _minLoanCtrl.dispose();
@@ -78,14 +77,15 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
       _allowMultipleSharesPerMonth = s.allowMultipleSharesPerMonth;
 
       _defaultEmiCtrl.text = s.defaultEmiAmount.toStringAsFixed(0);
-      _emiCalculationMode = s.emiCalculationMode;
+      _emiCalculationMode =
+          s.emiCalculationMode == 'fixed_emi' ? 'fixed_emi' : 'tenure';
       _emiFrequency = s.emiFrequency;
       _defaultTenureCtrl.text = s.defaultRepaymentMonths.toString();
-      _interestRateCtrl.text = s.interestRatePercent.toString();
       _emiDueDayCtrl.text = s.emiDueDay.toString();
       _allowMultipleEmiPerMonth = s.allowMultipleEmiPerMonth;
 
       _defaultLoanCtrl.text = s.defaultLoanAmount.toStringAsFixed(0);
+      _lockLoanAmountToDefault = s.lockLoanAmountToDefault;
       _minLoanCtrl.text = s.minLoanAmount.toStringAsFixed(0);
       _maxLoanCtrl.text = s.maxLoanAmount.toStringAsFixed(0);
       _maxActiveLoansCtrl.text = s.maxActiveLoansPerMember.toString();
@@ -129,10 +129,11 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
         emiCalculationMode: _emiCalculationMode,
         emiFrequency: _emiFrequency,
         defaultRepaymentMonths: int.parse(_defaultTenureCtrl.text.trim()),
-        interestRatePercent: double.tryParse(_interestRateCtrl.text.trim()) ?? 0,
+        interestRatePercent: 0,
         emiDueDay: int.parse(_emiDueDayCtrl.text.trim()).clamp(1, 28),
         allowMultipleEmiPerMonth: _allowMultipleEmiPerMonth,
         defaultLoanAmount: double.parse(_defaultLoanCtrl.text.trim()),
+        lockLoanAmountToDefault: _lockLoanAmountToDefault,
         minLoanAmount: minLoan,
         maxLoanAmount: maxLoan,
         maxActiveLoansPerMember: int.parse(_maxActiveLoansCtrl.text.trim()),
@@ -286,27 +287,21 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
                         const Divider(),
                         DropdownButtonFormField<String>(
                           value: _emiCalculationMode,
-                          decoration: const InputDecoration(labelText: 'EMI Calculation Rule'),
+                          decoration: const InputDecoration(
+                            labelText: 'EMI Repayment Rule (Interest-Free)',
+                          ),
                           items: const [
                             DropdownMenuItem(
-                              value: 'reducing_interest',
-                              child: Text('Reducing Balance Interest'),
-                            ),
-                            DropdownMenuItem(
-                              value: 'flat_interest',
-                              child: Text('Flat Interest Rate'),
-                            ),
-                            DropdownMenuItem(
                               value: 'tenure',
-                              child: Text('Interest-Free (Principal / Tenure)'),
+                              child: Text('Equal Monthly Principal (Loan Amount / Tenure)'),
                             ),
                             DropdownMenuItem(
                               value: 'fixed_emi',
-                              child: Text('Fixed Default EMI Amount'),
+                              child: Text('Fixed Default Monthly EMI Amount'),
                             ),
                           ],
                           onChanged: (v) =>
-                              setState(() => _emiCalculationMode = v ?? 'reducing_interest'),
+                              setState(() => _emiCalculationMode = v ?? 'tenure'),
                         ),
                         const SizedBox(height: 12),
                         TextFormField(
@@ -314,14 +309,6 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
                           keyboardType: TextInputType.number,
                           decoration: const InputDecoration(
                             labelText: 'Default EMI Amount (used if Fixed EMI rule selected)',
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        TextFormField(
-                          controller: _interestRateCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          decoration: const InputDecoration(
-                            labelText: 'Annual Interest Rate (%)',
                           ),
                         ),
                         const SizedBox(height: 12),
@@ -390,12 +377,24 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
                         TextFormField(
                           controller: _defaultLoanCtrl,
                           keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(labelText: 'Default Loan Amount (₹) *'),
+                          decoration: const InputDecoration(
+                            labelText: 'Default Loan Amount for All Members (₹) *',
+                          ),
                           validator: (v) {
                             final n = double.tryParse(v?.trim() ?? '');
                             if (n == null || n <= 0) return 'Enter > 0';
                             return null;
                           },
+                        ),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Fix Loan Amount to Default Value for All Members'),
+                          subtitle: const Text(
+                            'When enabled, members apply with this fixed amount and choose their repayment tenure.',
+                          ),
+                          value: _lockLoanAmountToDefault,
+                          onChanged: (v) =>
+                              setState(() => _lockLoanAmountToDefault = v),
                         ),
                         const SizedBox(height: 12),
                         TextFormField(

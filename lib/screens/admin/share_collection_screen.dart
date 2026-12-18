@@ -3,6 +3,7 @@ import '../../models/financial_settings_model.dart';
 import '../../models/user_model.dart';
 import '../../services/auth_service.dart';
 import '../../services/firestore_service.dart';
+import '../../services/loan_rules.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/username_generator.dart';
 
@@ -24,11 +25,36 @@ class _ShareCollectionScreenState extends State<ShareCollectionScreen> {
   final _service = FirestoreService();
   DateTime _selectedMonth = DateTime(DateTime.now().year, DateTime.now().month, 1);
   String _search = '';
+  Map<String, ShareDueSummary> _dues = {};
+  bool _loadingDues = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDues();
+  }
+
+  Future<void> _loadDues() async {
+    setState(() => _loadingDues = true);
+    try {
+      final map = await _service.getAnjumanShareDues(
+        widget.session.ngoId,
+        _selectedMonth,
+      );
+      if (!mounted) return;
+      setState(() {
+        _dues = map;
+        _loadingDues = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loadingDues = false);
+    }
+  }
 
   Future<void> _collectShare(UserModel member, FinancialSettingsModel settings) async {
-    final amountCtrl = TextEditingController(
-      text: settings.defaultShareAmount.toStringAsFixed(0),
-    );
+    final due = _dues[member.username] ?? ShareDueSummary.zero;
+    final suggested = due.totalDue > 0 ? due.totalDue : settings.defaultShareAmount;
+    final amountCtrl = TextEditingController(text: suggested.toStringAsFixed(0));
     final remarksCtrl = TextEditingController();
     DateTime paymentDate = DateTime.now();
     final formKey = GlobalKey<FormState>();
@@ -48,15 +74,33 @@ class _ShareCollectionScreenState extends State<ShareCollectionScreen> {
                   'Month: ${AppFormatters.fullMonthYear(_selectedMonth)}',
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
+                const SizedBox(height: 6),
+                if (due.totalDue > 0)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: AppTheme.pendingAmber.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      'Total Share Due: ${AppFormatters.currency(due.totalDue)}'
+                      '${due.previousArrears > 0 ? '\n(${AppFormatters.currency(due.previousArrears)} old + ${AppFormatters.currency(due.currentMonthDue)} current)' : ''}',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.pendingAmber,
+                      ),
+                    ),
+                  ),
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: amountCtrl,
-                  readOnly: !settings.allowPartialOrExtraShare,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   decoration: InputDecoration(
                     labelText: 'Share Amount (₹) *',
                     helperText:
-                        'Default: ${AppFormatters.currency(settings.defaultShareAmount)}',
+                        'Monthly Rate: ${AppFormatters.currency(settings.defaultShareAmount)} (editable)',
                   ),
                   validator: (v) {
                     final n = double.tryParse(v?.trim() ?? '');
@@ -126,7 +170,10 @@ class _ShareCollectionScreenState extends State<ShareCollectionScreen> {
     );
     amountCtrl.dispose();
     remarksCtrl.dispose();
-    if (saved == true) widget.onDataChanged();
+    if (saved == true) {
+      await _loadDues();
+      widget.onDataChanged();
+    }
   }
 
   @override
@@ -147,7 +194,10 @@ class _ShareCollectionScreenState extends State<ShareCollectionScreen> {
                   MonthYearSelector(
                     selectedMonth: _selectedMonth,
                     label: AppFormatters.fullMonthYear(_selectedMonth),
-                    onChanged: (d) => setState(() => _selectedMonth = d),
+                    onChanged: (d) {
+                      setState(() => _selectedMonth = d);
+                      _loadDues();
+                    },
                   ),
                   Chip(
                     avatar: const Icon(Icons.savings, size: 18, color: AppTheme.primaryTeal),
@@ -158,6 +208,7 @@ class _ShareCollectionScreenState extends State<ShareCollectionScreen> {
                 ],
               ),
             ),
+            if (_loadingDues) const LinearProgressIndicator(),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: TextField(
@@ -195,6 +246,8 @@ class _ShareCollectionScreenState extends State<ShareCollectionScreen> {
                     separatorBuilder: (_, __) => const SizedBox(height: 8),
                     itemBuilder: (context, i) {
                       final m = members[i];
+                      final due = _dues[m.username];
+                      final dueAmt = due?.totalDue ?? 0;
                       return Card(
                         child: ListTile(
                           leading: const CircleAvatar(
@@ -204,12 +257,20 @@ class _ShareCollectionScreenState extends State<ShareCollectionScreen> {
                           title: Text('${m.name} (${m.username})',
                               style: const TextStyle(fontWeight: FontWeight.w600)),
                           subtitle: Text(
-                            'Total Shares: ${m.totalSharesCount} • '
-                            'Contributed: ${AppFormatters.currency(m.totalShareAmount)}',
+                            'Contributed: ${AppFormatters.currency(m.totalShareAmount)} (${m.totalSharesCount} shares)\n'
+                            '${due == null ? '' : dueAmt > 0 ? 'Due: ${AppFormatters.currency(dueAmt)}${due.previousArrears > 0 ? ' (${AppFormatters.currency(due.previousArrears)} old + ${AppFormatters.currency(due.currentMonthDue)} current)' : ''}' : 'Paid up to ${AppFormatters.monthYearLabel(_selectedMonth)}'}',
+                            style: TextStyle(
+                              color: dueAmt > 0
+                                  ? AppTheme.pendingAmber
+                                  : AppTheme.textSecondary,
+                              fontWeight: dueAmt > 0 ? FontWeight.w600 : FontWeight.normal,
+                            ),
                           ),
                           trailing: ElevatedButton(
                             onPressed: () => _collectShare(m, settings),
-                            child: const Text('Collect Share'),
+                            child: Text(dueAmt > 0
+                                ? 'Collect ${AppFormatters.currency(dueAmt)}'
+                                : 'Collect Share'),
                           ),
                         ),
                       );

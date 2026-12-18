@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../../models/user_model.dart';
 import '../../services/auth_service.dart';
 import '../../services/firestore_service.dart';
+import '../../services/loan_rules.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/username_generator.dart';
 import 'member_detail_screen.dart';
@@ -24,6 +25,24 @@ class MembersListScreen extends StatefulWidget {
 class _MembersListScreenState extends State<MembersListScreen> {
   final _service = FirestoreService();
   String _search = '';
+  Map<String, ShareDueSummary> _shareDues = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDues();
+  }
+
+  Future<void> _loadDues() async {
+    try {
+      final now = DateTime.now();
+      final map = await _service.getAnjumanShareDues(
+        widget.session.ngoId,
+        DateTime(now.year, now.month, 1),
+      );
+      if (mounted) setState(() => _shareDues = map);
+    } catch (_) {}
+  }
 
   Future<void> _showAddMemberDialog() async {
     final formKey = GlobalKey<FormState>();
@@ -247,6 +266,7 @@ class _MembersListScreenState extends State<MembersListScreen> {
                             ),
                           ),
                         );
+                        _loadDues();
                         widget.onDataChanged();
                       },
                       child: Padding(
@@ -306,6 +326,11 @@ class _MembersListScreenState extends State<MembersListScreen> {
                                 _miniStat(
                                   'Share Contributed',
                                   AppFormatters.currency(m.totalShareAmount),
+                                ),
+                                _miniStat(
+                                  'Share Due Now',
+                                  AppFormatters.currency(
+                                      _shareDues[m.username]?.totalDue ?? 0),
                                 ),
                                 _miniStat(
                                   'Remaining Loan',

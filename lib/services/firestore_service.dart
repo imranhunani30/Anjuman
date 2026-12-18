@@ -7,7 +7,7 @@ import '../models/transaction_model.dart';
 import '../models/user_model.dart';
 import '../utils/username_generator.dart';
 import 'auth_service.dart';
-import 'loan_calculator.dart';
+import 'loan_rules.dart';
 import 'sms_service.dart';
 
 class FirestoreService {
@@ -523,11 +523,6 @@ class FirestoreService {
     if (amount <= 0) throw 'Share amount must be greater than zero.';
     final settings = await getFinancialSettings(ngoId);
 
-    if (!settings.allowPartialOrExtraShare &&
-        (amount - settings.defaultShareAmount).abs() > 0.01) {
-      throw 'Settings require exact share amount of ${AppFormatters.currency(settings.defaultShareAmount)}.';
-    }
-
     final monthKey = AppFormatters.monthKey(monthDate);
     final monthYear = AppFormatters.monthYearLabel(monthDate);
     final ngoRef = _db.collection('NGOs').doc(ngoId);
@@ -685,16 +680,13 @@ class FirestoreService {
       }
 
       final remainingPrincipal = (loanData['remainingBalance'] as num).toDouble();
-      final originalPrincipal = (loanData['amount'] as num).toDouble();
-      final rate = (loanData['interestRatePercent'] as num?)?.toDouble() ?? 0.0;
-      final mode = (loanData['emiCalculationMode'] ?? 'reducing_interest').toString();
+      if (totalReceived - feeAmount > remainingPrincipal + 0.01) {
+        throw 'Payment exceeds remaining loan balance (${AppFormatters.currency(remainingPrincipal)}).';
+      }
 
-      final breakdown = LoanCalculator.splitPayment(
+      final breakdown = LoanRules.allocatePayment(
         totalReceived: totalReceived,
         remainingPrincipal: remainingPrincipal,
-        annualInterestRatePercent: rate,
-        emiCalculationMode: mode,
-        originalPrincipal: originalPrincipal,
         feeAmount: feeAmount,
       );
 
@@ -703,14 +695,17 @@ class FirestoreService {
       final loanCompleted = newRemainingPrincipal <= 0.01;
       final finalRemaining = loanCompleted ? 0.0 : newRemainingPrincipal;
 
-      // Update EMI schedule first pending installment if present
+      // Update EMI schedule: mark all remaining pending installments paid on foreclosure,
+      // otherwise mark the matching/next pending installment.
       final rawSchedule = loanData['emiSchedule'];
       List<Map<String, dynamic>>? updatedSchedule;
       if (rawSchedule is List) {
         var marked = false;
         updatedSchedule = rawSchedule.whereType<Map<String, dynamic>>().map((item) {
           final copy = Map<String, dynamic>.from(item);
-          if (!marked &&
+          if (loanCompleted) {
+            if (copy['status'] == 'Pending') copy['status'] = 'Paid';
+          } else if (!marked &&
               (copy['monthKey'] == monthKey || copy['status'] == 'Pending')) {
             copy['status'] = 'Paid';
             marked = true;
@@ -727,13 +722,12 @@ class FirestoreService {
           (ngoTotalRemainingLoan - breakdown.principalComponent).clamp(0.0, double.infinity);
 
       final prevPrincipalPaid = (loanData['principalPaid'] as num?)?.toDouble() ?? 0;
-      final prevInterestPaid = (loanData['interestPaid'] as num?)?.toDouble() ?? 0;
       final prevFeePaid = (loanData['feePaid'] as num?)?.toDouble() ?? 0;
 
       tx.update(loanRef, {
         'remainingBalance': finalRemaining,
         'principalPaid': prevPrincipalPaid + breakdown.principalComponent,
-        'interestPaid': prevInterestPaid + breakdown.interestComponent,
+        'interestPaid': 0.0,
         'feePaid': prevFeePaid + breakdown.feeComponent,
         'status': loanCompleted ? 'Completed' : 'Active',
         if (updatedSchedule != null) 'emiSchedule': updatedSchedule,
@@ -747,7 +741,7 @@ class FirestoreService {
         'monthYear': monthYear,
         'emiPaid': breakdown.totalPaid,
         'principalComponent': breakdown.principalComponent,
-        'interestComponent': breakdown.interestComponent,
+        'interestComponent': 0.0,
         'feeComponent': breakdown.feeComponent,
         'status': 'Paid',
         'paymentDate': paymentDate,
@@ -762,7 +756,7 @@ class FirestoreService {
         'type': 'EMI In',
         'amount': breakdown.totalPaid,
         'principalAmount': breakdown.principalComponent,
-        'interestAmount': breakdown.interestComponent,
+        'interestAmount': 0.0,
         'feeAmount': breakdown.feeComponent,
         'memberUsername': memberUsername,
         'memberName': memberName,
@@ -801,7 +795,6 @@ class FirestoreService {
         'memberUsername': memberUsername,
         'totalPaid': breakdown.totalPaid,
         'principalComponent': breakdown.principalComponent,
-        'interestComponent': breakdown.interestComponent,
         'feeComponent': breakdown.feeComponent,
         'performedBy': recordedBy,
         'createdAt': now,
@@ -912,7 +905,7 @@ class FirestoreService {
       if (st == 'Pending') pendingCount++;
     }
 
-    return LoanCalculator.checkEligibility(
+    return LoanRules.checkEligibility(
       settings: settings,
       anjumanAvailableBalance: availableBalance,
       memberActiveLoanCount: activeCount,
@@ -942,7 +935,7 @@ class FirestoreService {
 
     final settings = await getFinancialSettings(ngoId);
     final ngo = await getAnjuman(ngoId);
-    final baseEmi = LoanCalculator.calculateMonthlyEmi(
+    final baseEmi = LoanRules.calculateMonthlyEmi(
       principal: amount,
       tenureMonths: tenureMonths,
       settings: settings,
@@ -1034,7 +1027,7 @@ class FirestoreService {
         throw 'Insufficient available balance (${AppFormatters.currency(currentBalance)}) to disburse ${AppFormatters.currency(amount)}.';
       }
 
-      final schedule = LoanCalculator.generateSchedule(
+      final schedule = LoanRules.generateSchedule(
         principal: amount,
         tenureMonths: tenure,
         settings: settings,
@@ -1380,6 +1373,8 @@ class FirestoreService {
     String username,
     DateTime monthDate,
   ) async {
+    final settings = await getFinancialSettings(ngoId);
+    final member = await getMember(ngoId, username);
     final ngoRef = _db.collection('NGOs').doc(ngoId);
     final sharesSnap = await ngoRef
         .collection('Shares')
@@ -1397,11 +1392,14 @@ class FirestoreService {
     int totalSharesCount = 0;
     double totalShareAmount = 0;
     double monthShareAmount = 0;
+    final shareEntries = <LedgerEntryModel>[];
 
     for (final d in sharesSnap.docs) {
       final data = d.data();
-      if ((data['status'] ?? 'Paid') == 'Reversed') continue;
+      final status = (data['status'] ?? 'Paid').toString();
+      if (status == 'Reversed') continue;
       final amt = (data['shareAmount'] as num?)?.toDouble() ?? 0;
+      final paidAt = parseFirestoreDate(data['paymentDate'] ?? data['paidAt']);
       totalSharesCount++;
       totalShareAmount += amt;
       if (AppFormatters.matchesMonth(
@@ -1411,6 +1409,26 @@ class FirestoreService {
       )) {
         monthShareAmount += amt;
       }
+      shareEntries.add(
+        LedgerEntryModel(
+          id: d.id,
+          type: 'Share In',
+          amount: amt,
+          principalAmount: 0,
+          interestAmount: 0,
+          feeAmount: 0,
+          memberUsername: username,
+          memberName: (data['memberName'] ?? username).toString(),
+          monthKey: (data['monthKey'] ?? '').toString(),
+          monthYear: (data['monthYear'] ?? '').toString(),
+          transactionRef: (data['transactionRef'] ?? d.id).toString(),
+          status: status,
+          remarks: (data['remarks'] ?? '').toString(),
+          recordedBy: (data['recordedBy'] ?? '').toString(),
+          paymentDate: paidAt,
+          createdAt: paidAt,
+        ),
+      );
     }
 
     double totalEmiPaid = 0;
@@ -1432,16 +1450,29 @@ class FirestoreService {
     double remainingLoanBalance = 0;
     int activeLoans = 0;
     int pendingLoans = 0;
+    LoanModel? firstActiveLoan;
     for (final d in loansSnap.docs) {
       final data = d.data();
       final st = (data['status'] ?? '').toString();
       if (st == 'Active') {
         activeLoans++;
         remainingLoanBalance += (data['remainingBalance'] as num?)?.toDouble() ?? 0;
+        firstActiveLoan ??= LoanModel.fromDoc(d, ngoId: ngoId);
       } else if (st == 'Pending') {
         pendingLoans++;
       }
     }
+
+    final shareDue = LoanRules.calculateShareDue(
+      memberJoinedAt: member?.createdAt ?? monthDate,
+      targetMonth: monthDate,
+      settings: settings,
+      shareEntries: shareEntries,
+    );
+    final emiDue = LoanRules.calculateEmiDue(
+      activeLoan: firstActiveLoan,
+      targetMonth: monthDate,
+    );
 
     return {
       'totalSharesCount': totalSharesCount,
@@ -1452,7 +1483,65 @@ class FirestoreService {
       'remainingLoanBalance': remainingLoanBalance,
       'activeLoanCount': activeLoans,
       'pendingLoanCount': pendingLoans,
+      'shareDue': shareDue,
+      'emiDue': emiDue,
+      'defaultShareAmount': settings.defaultShareAmount,
     };
+  }
+
+  /// Computes cumulative share dues (arrears + current month) for every member of an Anjuman.
+  Future<Map<String, ShareDueSummary>> getAnjumanShareDues(
+    String ngoId,
+    DateTime monthDate,
+  ) async {
+    final settings = await getFinancialSettings(ngoId);
+    final ngoRef = _db.collection('NGOs').doc(ngoId);
+    final membersSnap = await ngoRef
+        .collection('Users')
+        .where('role', isEqualTo: 'member')
+        .get();
+    final sharesSnap = await ngoRef.collection('Shares').get();
+
+    final sharesByUser = <String, List<LedgerEntryModel>>{};
+    for (final d in sharesSnap.docs) {
+      final data = d.data();
+      final status = (data['status'] ?? 'Paid').toString();
+      if (status == 'Reversed') continue;
+      final uname = (data['memberUsername'] ?? '').toString();
+      final paidAt = parseFirestoreDate(data['paymentDate'] ?? data['paidAt']);
+      sharesByUser.putIfAbsent(uname, () => []).add(
+            LedgerEntryModel(
+              id: d.id,
+              type: 'Share In',
+              amount: (data['shareAmount'] as num?)?.toDouble() ?? 0,
+              principalAmount: 0,
+              interestAmount: 0,
+              feeAmount: 0,
+              memberUsername: uname,
+              memberName: (data['memberName'] ?? uname).toString(),
+              monthKey: (data['monthKey'] ?? '').toString(),
+              monthYear: (data['monthYear'] ?? '').toString(),
+              transactionRef: (data['transactionRef'] ?? d.id).toString(),
+              status: status,
+              remarks: '',
+              recordedBy: '',
+              paymentDate: paidAt,
+              createdAt: paidAt,
+            ),
+          );
+    }
+
+    final result = <String, ShareDueSummary>{};
+    for (final mDoc in membersSnap.docs) {
+      final m = UserModel.fromDoc(mDoc, ngoId: ngoId);
+      result[m.username] = LoanRules.calculateShareDue(
+        memberJoinedAt: m.createdAt,
+        targetMonth: monthDate,
+        settings: settings,
+        shareEntries: sharesByUser[m.username] ?? const [],
+      );
+    }
+    return result;
   }
 
   Future<List<UserModel>> getDefaulters(String ngoId, DateTime monthDate) async {

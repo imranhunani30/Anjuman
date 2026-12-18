@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/financial_settings_model.dart';
 import '../services/auth_service.dart';
 import '../services/firestore_service.dart';
-import '../services/loan_calculator.dart';
+import '../services/loan_rules.dart';
 import '../theme/app_theme.dart';
 import '../utils/username_generator.dart';
 
@@ -109,7 +109,7 @@ class _LoanScreenState extends State<LoanScreen> {
     final settings = _settings!;
     final enteredAmount = double.tryParse(_amountCtrl.text.trim()) ?? 0;
     final enteredTenure = int.tryParse(_tenureCtrl.text.trim()) ?? 1;
-    final estimatedEmi = LoanCalculator.calculateMonthlyEmi(
+    final estimatedEmi = LoanRules.calculateMonthlyEmi(
       principal: enteredAmount,
       tenureMonths: enteredTenure > 0 ? enteredTenure : 1,
       settings: settings,
@@ -148,18 +148,22 @@ class _LoanScreenState extends State<LoanScreen> {
                         child: Text(
                           'Permitted Range: ${AppFormatters.currency(settings.minLoanAmount)} – '
                           '${AppFormatters.currency(_eligibility?.maxPermittedAmount ?? settings.maxLoanAmount)}\n'
-                          'Interest Rate: ${settings.interestRatePercent}% p.a. (${settings.emiCalculationMode})',
+                          'Terms: Interest-Free (0% interest, pooled Anjuman fund)',
                           style: const TextStyle(fontSize: 13),
                         ),
                       ),
                       const SizedBox(height: 16),
                       TextFormField(
                         controller: _amountCtrl,
+                        readOnly: settings.lockLoanAmountToDefault,
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
                         onChanged: (_) => setState(() {}),
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
                           labelText: 'Loan Amount (₹) *',
-                          prefixIcon: Icon(Icons.currency_rupee),
+                          prefixIcon: const Icon(Icons.currency_rupee),
+                          helperText: settings.lockLoanAmountToDefault
+                              ? 'Fixed by Anjuman Admin (${AppFormatters.currency(settings.defaultLoanAmount)})'
+                              : null,
                         ),
                         validator: (v) {
                           final amt = double.tryParse(v?.trim() ?? '');
@@ -210,13 +214,26 @@ class _LoanScreenState extends State<LoanScreen> {
                           color: AppTheme.primaryTeal.withOpacity(0.08),
                           borderRadius: BorderRadius.circular(8),
                         ),
-                        child: Text(
-                          'Estimated Monthly EMI: ${AppFormatters.currency(estimatedEmi)}',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 15,
-                            color: AppTheme.primaryTeal,
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Monthly EMI: ${AppFormatters.currency(estimatedEmi)} / month',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 15,
+                                color: AppTheme.primaryTeal,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${AppFormatters.currency(enteredAmount)} ÷ ${enteredTenure > 0 ? enteredTenure : 1} months (Interest-Free)',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                color: AppTheme.textSecondary,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                       const SizedBox(height: 20),

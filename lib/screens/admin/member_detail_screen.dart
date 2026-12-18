@@ -5,7 +5,7 @@ import '../../models/transaction_model.dart';
 import '../../models/user_model.dart';
 import '../../services/auth_service.dart';
 import '../../services/firestore_service.dart';
-import '../../services/loan_calculator.dart';
+import '../../services/loan_rules.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/username_generator.dart';
 
@@ -32,11 +32,28 @@ class _MemberDetailScreenState extends State<MemberDetailScreen> {
   ) async {
     DateTime monthDate = DateTime(DateTime.now().year, DateTime.now().month, 1);
     DateTime paymentDate = DateTime.now();
+    final shares = await _service
+        .streamMemberShares(widget.session.ngoId, member.username)
+        .first;
+    var due = LoanRules.calculateShareDue(
+      memberJoinedAt: member.createdAt,
+      targetMonth: monthDate,
+      settings: settings,
+      shareEntries: shares,
+    );
+    final initialAmount =
+        due.totalDue > 0 ? due.totalDue : settings.defaultShareAmount;
     final amountCtrl = TextEditingController(
-      text: settings.defaultShareAmount.toStringAsFixed(0),
+      text: initialAmount.toStringAsFixed(0),
     );
     final remarksCtrl = TextEditingController();
     final formKey = GlobalKey<FormState>();
+
+    if (!mounted) {
+      amountCtrl.dispose();
+      remarksCtrl.dispose();
+      return;
+    }
 
     await showDialog(
       context: context,
@@ -56,17 +73,48 @@ class _MemberDetailScreenState extends State<MemberDetailScreen> {
                   MonthYearSelector(
                     selectedMonth: monthDate,
                     label: AppFormatters.fullMonthYear(monthDate),
-                    onChanged: (d) => setLocal(() => monthDate = d),
+                    onChanged: (d) {
+                      due = LoanRules.calculateShareDue(
+                        memberJoinedAt: member.createdAt,
+                        targetMonth: d,
+                        settings: settings,
+                        shareEntries: shares,
+                      );
+                      final nextAmt = due.totalDue > 0
+                          ? due.totalDue
+                          : settings.defaultShareAmount;
+                      amountCtrl.text = nextAmt.toStringAsFixed(0);
+                      setLocal(() => monthDate = d);
+                    },
                   ),
+                  if (due.totalDue > 0) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: AppTheme.pendingAmber.withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        'Total Share Due: ${AppFormatters.currency(due.totalDue)}'
+                        '${due.previousArrears > 0 ? '\n(${AppFormatters.currency(due.previousArrears)} old + ${AppFormatters.currency(due.currentMonthDue)} current)' : ''}',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.pendingAmber,
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: amountCtrl,
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    readOnly: !settings.allowPartialOrExtraShare,
                     decoration: InputDecoration(
                       labelText: 'Share Amount Received (₹) *',
                       helperText:
-                          'Default from Settings: ${AppFormatters.currency(settings.defaultShareAmount)}',
+                          'Monthly Rate: ${AppFormatters.currency(settings.defaultShareAmount)} (digits editable)',
                     ),
                     validator: (v) {
                       final n = double.tryParse(v?.trim() ?? '');
@@ -145,9 +193,15 @@ class _MemberDetailScreenState extends State<MemberDetailScreen> {
   ) async {
     DateTime monthDate = DateTime(DateTime.now().year, DateTime.now().month, 1);
     DateTime paymentDate = DateTime.now();
-    final suggested = activeLoan.baseEmi > 0
-        ? activeLoan.baseEmi
-        : activeLoan.remainingBalance;
+    var emiDue = LoanRules.calculateEmiDue(
+      activeLoan: activeLoan,
+      targetMonth: monthDate,
+    );
+    final suggested = emiDue.suggestedCollectAmount > 0
+        ? emiDue.suggestedCollectAmount
+        : (activeLoan.baseEmi > 0
+            ? activeLoan.baseEmi
+            : activeLoan.remainingBalance);
     final amountCtrl = TextEditingController(text: suggested.toStringAsFixed(0));
     final feeCtrl = TextEditingController(text: '0');
     final remarksCtrl = TextEditingController();
@@ -159,14 +213,13 @@ class _MemberDetailScreenState extends State<MemberDetailScreen> {
         builder: (ctx, setLocal) {
           final entered = double.tryParse(amountCtrl.text.trim()) ?? 0;
           final fee = double.tryParse(feeCtrl.text.trim()) ?? 0;
-          final preview = LoanCalculator.splitPayment(
+          final preview = LoanRules.allocatePayment(
             totalReceived: entered,
             remainingPrincipal: activeLoan.remainingBalance,
-            annualInterestRatePercent: activeLoan.interestRatePercent,
-            emiCalculationMode: activeLoan.emiCalculationMode,
-            originalPrincipal: activeLoan.amount,
             feeAmount: fee,
           );
+          final isForeclosure =
+              (entered - fee) >= activeLoan.remainingBalance - 0.01 && entered > 0;
 
           return AlertDialog(
             title: Text('Record Monthly EMI — ${member.name}'),
@@ -188,14 +241,24 @@ class _MemberDetailScreenState extends State<MemberDetailScreen> {
                         children: [
                           Text(
                             'Active Loan: ${AppFormatters.currency(activeLoan.amount)} '
-                            '(${activeLoan.tenureMonths}m @ ${activeLoan.interestRatePercent}%)',
+                            '(${activeLoan.tenureMonths} months, Interest-Free)',
                             style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5),
                           ),
                           Text(
                             'Remaining Principal: ${AppFormatters.currency(activeLoan.remainingBalance)} • '
-                            'Suggested EMI: ${AppFormatters.currency(suggested)}',
+                            'Monthly EMI: ${AppFormatters.currency(activeLoan.baseEmi)}',
                             style: const TextStyle(fontSize: 12),
                           ),
+                          if (emiDue.totalDue > 0)
+                            Text(
+                              'Due Now: ${AppFormatters.currency(emiDue.totalDue)}'
+                              '${emiDue.previousArrears > 0 ? ' (${AppFormatters.currency(emiDue.previousArrears)} old + ${AppFormatters.currency(emiDue.currentMonthDue)} current)' : ''}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.pendingAmber,
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -206,7 +269,14 @@ class _MemberDetailScreenState extends State<MemberDetailScreen> {
                     MonthYearSelector(
                       selectedMonth: monthDate,
                       label: AppFormatters.fullMonthYear(monthDate),
-                      onChanged: (d) => setLocal(() => monthDate = d),
+                      onChanged: (d) {
+                        emiDue = LoanRules.calculateEmiDue(
+                          activeLoan: activeLoan,
+                          targetMonth: d,
+                        );
+                        amountCtrl.text = emiDue.suggestedCollectAmount.toStringAsFixed(0);
+                        setLocal(() => monthDate = d);
+                      },
                     ),
                     const SizedBox(height: 12),
                     TextFormField(
@@ -215,14 +285,34 @@ class _MemberDetailScreenState extends State<MemberDetailScreen> {
                       onChanged: (_) => setLocal(() {}),
                       decoration: const InputDecoration(
                         labelText: 'EMI Amount Received (₹) *',
+                        helperText: 'Edit digits to pay partial, extra, or foreclose full balance',
                       ),
                       validator: (v) {
                         final n = double.tryParse(v?.trim() ?? '');
                         if (n == null || n <= 0) return 'Enter a valid amount > 0';
+                        if (n - fee > activeLoan.remainingBalance + 0.01) {
+                          return 'Exceeds remaining balance (${AppFormatters.currency(activeLoan.remainingBalance)})';
+                        }
                         return null;
                       },
                     ),
-                    const SizedBox(height: 10),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        icon: const Icon(Icons.done_all, size: 17),
+                        label: Text(
+                          'Pay Full Balance (${AppFormatters.currency(activeLoan.remainingBalance)}) — Foreclose',
+                        ),
+                        onPressed: () {
+                          amountCtrl.text =
+                              (activeLoan.remainingBalance + fee).toStringAsFixed(0);
+                          if (remarksCtrl.text.trim().isEmpty) {
+                            remarksCtrl.text = 'Loan Foreclosure';
+                          }
+                          setLocal(() {});
+                        },
+                      ),
+                    ),
                     TextFormField(
                       controller: feeCtrl,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -233,13 +323,15 @@ class _MemberDetailScreenState extends State<MemberDetailScreen> {
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      'Breakdown: Principal ${AppFormatters.currency(preview.principalComponent)} '
-                      '+ Interest ${AppFormatters.currency(preview.interestComponent)} '
-                      '+ Fee ${AppFormatters.currency(preview.feeComponent)}',
-                      style: const TextStyle(
+                      'Principal Reduction: ${AppFormatters.currency(preview.principalComponent)} '
+                      '+ Fee ${AppFormatters.currency(preview.feeComponent)}'
+                      '${isForeclosure ? '\nLoan will be marked COMPLETED (Foreclosed)!' : ''}',
+                      style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
-                        color: AppTheme.primaryTeal,
+                        color: isForeclosure
+                            ? AppTheme.approveGreen
+                            : AppTheme.primaryTeal,
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -549,9 +641,8 @@ class _MemberDetailScreenState extends State<MemberDetailScreen> {
                                       ),
                                       subtitle: Text(
                                         'Remaining: ${AppFormatters.currency(l.remainingBalance)} • '
-                                        'Base EMI: ${AppFormatters.currency(l.baseEmi)} • '
-                                        'Principal Paid: ${AppFormatters.currency(l.principalPaid)} • '
-                                        'Interest Paid: ${AppFormatters.currency(l.interestPaid)}',
+                                        'Monthly EMI: ${AppFormatters.currency(l.baseEmi)} • '
+                                        'Principal Paid: ${AppFormatters.currency(l.principalPaid)}',
                                       ),
                                       trailing: StatusBadge(status: l.status),
                                     ),
@@ -661,7 +752,6 @@ class _MemberDetailScreenState extends State<MemberDetailScreen> {
                                         ),
                                         subtitle: Text(
                                           'Principal: ${AppFormatters.currency(e.principalAmount)} • '
-                                          'Interest: ${AppFormatters.currency(e.interestAmount)} • '
                                           'Fee: ${AppFormatters.currency(e.feeAmount)}\n'
                                           'Date: ${AppFormatters.dateShort(e.paymentDate)} • Ref: ${e.transactionRef}',
                                         ),
