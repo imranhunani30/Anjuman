@@ -212,7 +212,7 @@ class _ClosedMembersScreenState extends State<ClosedMembersScreen> {
                               ? Icons.swap_horiz
                               : Icons.person_add,
                       color: action == 'ReleasedOnClosure'
-                          ? AppTheme.warningOrange
+                          ? AppTheme.pendingAmber
                           : AppTheme.primaryTeal,
                     ),
                     title: Text(
@@ -221,7 +221,7 @@ class _ClosedMembersScreenState extends State<ClosedMembersScreen> {
                     ),
                     subtitle: Text(
                       '$action${prevId.isNotEmpty && prevId != memId ? ' (from ID $prevId)' : ''}\n'
-                      '${AppFormatters.date(date)} • By: $by',
+                      '${AppFormatters.dateShort(date)} • By: $by',
                     ),
                   );
                 },
@@ -255,8 +255,8 @@ class _ClosedMembersScreenState extends State<ClosedMembersScreen> {
                 'Contact',
                 c.contactNumber.isEmpty ? '-' : c.contactNumber,
               ),
-              _detailRow('Start Date', AppFormatters.date(c.membershipStartDate)),
-              _detailRow('Closure Date', AppFormatters.date(c.closureDate)),
+              _detailRow('Start Date', AppFormatters.dateShort(c.membershipStartDate)),
+              _detailRow('Closure Date', AppFormatters.dateShort(c.closureDate)),
               _detailRow('Reason for Leaving', c.reasonForLeaving),
               const Divider(),
               _detailRow('Total Shares', '${c.totalSharesCount}'),
@@ -314,7 +314,7 @@ class _ClosedMembersScreenState extends State<ClosedMembersScreen> {
               if (c.recordsDeletedAt != null)
                 _detailRow(
                   'Records Deleted On',
-                  AppFormatters.date(c.recordsDeletedAt!),
+                  AppFormatters.dateShort(c.recordsDeletedAt!),
                 ),
               _detailRow(
                 'Username Reuse',
@@ -325,7 +325,7 @@ class _ClosedMembersScreenState extends State<ClosedMembersScreen> {
               if (c.reassignedAt != null)
                 _detailRow(
                   'Username Reused On',
-                  AppFormatters.date(c.reassignedAt!),
+                  AppFormatters.dateShort(c.reassignedAt!),
                 ),
               _detailRow('Transaction Ref', c.transactionRef),
               _detailRow('Closed By', c.closedBy),
@@ -487,7 +487,7 @@ class _ClosedMembersScreenState extends State<ClosedMembersScreen> {
                             children: [
                               CircleAvatar(
                                 backgroundColor:
-                                    AppTheme.textMuted.withOpacity(0.16),
+                                    AppTheme.textSecondary.withOpacity(0.16),
                                 child: Text(
                                   c.memberName.isNotEmpty
                                       ? c.memberName[0].toUpperCase()
@@ -531,11 +531,11 @@ class _ClosedMembersScreenState extends State<ClosedMembersScreen> {
                             children: [
                               _miniStat(
                                 'Start Date',
-                                AppFormatters.date(c.membershipStartDate),
+                                AppFormatters.dateShort(c.membershipStartDate),
                               ),
                               _miniStat(
                                 'Closure Date',
-                                AppFormatters.date(c.closureDate),
+                                AppFormatters.dateShort(c.closureDate),
                               ),
                               _miniStat('Reason', c.reasonForLeaving),
                               _miniStat(

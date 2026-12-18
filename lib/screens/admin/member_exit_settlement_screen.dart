@@ -373,7 +373,7 @@ class _MemberExitSettlementScreenState
                                     Text(
                                       'Member ID: ${member.memberId}  •  Username: ${member.username}',
                                       style: const TextStyle(
-                                        color: AppTheme.textMuted,
+                                        color: AppTheme.textSecondary,
                                       ),
                                     ),
                                   ],
@@ -415,7 +415,7 @@ class _MemberExitSettlementScreenState
                                 '$_pendingLoanRequestsCount pending loan request(s) will be automatically cancelled upon closure.',
                                 style: const TextStyle(
                                   fontSize: 12,
-                                  color: AppTheme.warningOrange,
+                                  color: AppTheme.pendingAmber,
                                 ),
                               ),
                             ),
@@ -567,7 +567,7 @@ class _MemberExitSettlementScreenState
                             contentPadding: EdgeInsets.zero,
                             leading: const Icon(Icons.calendar_today),
                             title: const Text('Settlement Date'),
-                            subtitle: Text(AppFormatters.date(_paymentDate)),
+                            subtitle: Text(AppFormatters.dateShort(_paymentDate)),
                             trailing: TextButton(
                               onPressed: () async {
                                 final picked = await showDatePicker(
@@ -682,7 +682,7 @@ class _MemberExitSettlementScreenState
                             _SummaryRow(
                               'Authorised Loan Write-Off',
                               summary.loanWriteOff,
-                              highlightColor: AppTheme.warningOrange,
+                              highlightColor: AppTheme.pendingAmber,
                             ),
                           const Divider(),
                           _SummaryRow(

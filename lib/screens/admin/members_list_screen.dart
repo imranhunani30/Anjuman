@@ -162,7 +162,7 @@ Future<void> showAddOrReassignMemberDialog({
                               style: const TextStyle(fontSize: 12.5),
                             ),
                             Text(
-                              'Closed: ${AppFormatters.date(selectedClosed!.closureDate)}  •  Settlement: ${selectedClosed!.settlementStatus}',
+                              'Closed: ${AppFormatters.dateShort(selectedClosed!.closureDate)}  •  Settlement: ${selectedClosed!.settlementStatus}',
                               style: const TextStyle(fontSize: 12.5),
                             ),
                             Text(
