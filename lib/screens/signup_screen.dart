@@ -437,18 +437,17 @@ class _SignUpScreenState extends State<SignUpScreen> {
                           ),
                           validator: _emailValidator,
                         ),
-                        if (!isAdmin)
-                          TextFormField(
-                            controller: _refMemberCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Reference Member Name *',
-                              prefixIcon: Icon(Icons.how_to_reg_outlined),
-                            ),
-                            validator: (v) =>
-                                _requiredValidator(v, 'Reference member name'),
-                          )
-                        else
-                          const SizedBox.shrink(),
+                        !isAdmin
+                            ? TextFormField(
+                                controller: _refMemberCtrl,
+                                decoration: const InputDecoration(
+                                  labelText: 'Reference Member Name *',
+                                  prefixIcon: Icon(Icons.how_to_reg_outlined),
+                                ),
+                                validator: (v) =>
+                                    _requiredValidator(v, 'Reference member name'),
+                              )
+                            : const SizedBox.shrink(),
                       ),
                       const SizedBox(height: 12),
 

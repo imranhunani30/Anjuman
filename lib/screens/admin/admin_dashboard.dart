@@ -315,7 +315,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
           Wrap(
             spacing: 12,
             runSpacing: 12,
-            alignment: WrapCrossAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               MonthYearSelector(
                 selectedMonth: _selectedMonth,
