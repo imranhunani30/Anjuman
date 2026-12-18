@@ -1,9 +1,30 @@
-name: Build NGO App APK
+name: Anjuman Management System
 
 on:
-  push:
-    branches: [ main ]
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Custom version X.Y.Z (leave blank for automatic versioning)'
+        required: false
+        default: ''
+        type: string
+      bump_type:
+        description: 'Auto-bump type when version input is blank'
+        required: false
+        default: 'patch'
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+      create_release:
+        description: 'Create GitHub Release and tag with APK'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -12,6 +33,55 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve Version & Release Tag
+        id: version
+        run: |
+          git fetch --tags --force
+          LATEST_TAG=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n 1 || true)
+          INPUT_VER="${{ inputs.version }}"
+          INPUT_VER="${INPUT_VER#v}"
+          BUMP="${{ inputs.bump_type }}"
+
+          if [ -n "$INPUT_VER" ]; then
+            if ! echo "$INPUT_VER" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+              echo "::error::Invalid version format '$INPUT_VER'. Expected X.Y.Z (e.g. 1.0.0)."
+              exit 1
+            fi
+            VERSION="$INPUT_VER"
+          elif [ "${{ github.ref_name }}" = "main" ]; then
+            if [ -z "$LATEST_TAG" ]; then
+              VERSION="1.0.0"
+            else
+              BASE="${LATEST_TAG#v}"
+              IFS='.' read -r MAJOR MINOR PATCH <<< "$BASE"
+              case "$BUMP" in
+                major) VERSION="$((MAJOR + 1)).0.0" ;;
+                minor) VERSION="${MAJOR}.$((MINOR + 1)).0" ;;
+                *)     VERSION="${MAJOR}.${MINOR}.$((PATCH + 1))" ;;
+              esac
+            fi
+          else
+            BASE="${LATEST_TAG#v}"
+            if [ -z "$BASE" ]; then
+              BASE="1.0.0"
+            fi
+            IFS='.' read -r MAJOR MINOR PATCH <<< "$BASE"
+            case "$BUMP" in
+              major) VERSION="$((MAJOR + 1)).0.0" ;;
+              minor) VERSION="${MAJOR}.$((MINOR + 1)).0" ;;
+              *)     VERSION="${MAJOR}.${MINOR}.$((PATCH + 1))" ;;
+            esac
+          fi
+
+          TAG="v${VERSION}"
+          BUILD_NUMBER="${{ github.run_number }}"
+          echo "VERSION=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "TAG=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "BUILD_NUMBER=${BUILD_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "Resolved release tag: ${TAG} (build ${BUILD_NUMBER}) from branch ${{ github.ref_name }}"
 
       - name: Setup Java 17
         uses: actions/setup-java@v5
@@ -29,8 +99,11 @@ jobs:
       - name: Get Dependencies
         run: flutter pub get
 
-      - name: Check Code
-        run: flutter analyze || true
+      - name: Analyze Code
+        run: flutter analyze
+
+      - name: Run Unit Tests
+        run: flutter test
 
       - name: Generate missing Android v2 embedding files
         env:
@@ -47,15 +120,43 @@ jobs:
       - name: Build Release APK
         run: |
           flutter build apk --release \
+            --build-name="${{ steps.version.outputs.VERSION }}" \
+            --build-number="${{ steps.version.outputs.BUILD_NUMBER }}" \
             --dart-define=FIREBASE_API_KEY=${{ secrets.FIREBASE_API_KEY }} \
             --dart-define=FIREBASE_APP_ID=${{ secrets.FIREBASE_APP_ID }} \
             --dart-define=FIREBASE_MESSAGING_SENDER_ID=${{ vars.FIREBASE_MESSAGING_SENDER_ID }} \
             --dart-define=FIREBASE_PROJECT_ID=${{ vars.FIREBASE_PROJECT_ID }} \
-            --dart-define=FIREBASE_STORAGE_BUCKET=${{ vars.FIREBASE_STORAGE_BUCKET }}
+            --dart-define=FIREBASE_STORAGE_BUCKET=${{ vars.FIREBASE_STORAGE_BUCKET }} \
+            --dart-define=SMS_PROVIDER=${{ vars.SMS_PROVIDER }} \
+            --dart-define=SMS_API_URL=${{ vars.SMS_API_URL }} \
+            --dart-define=SMS_API_KEY=${{ secrets.SMS_API_KEY }} \
+            --dart-define=SMS_AUTH_TOKEN=${{ secrets.SMS_AUTH_TOKEN }} \
+            --dart-define=SMS_SENDER_ID=${{ vars.SMS_SENDER_ID }}
+          cp build/app/outputs/flutter-apk/app-release.apk "build/app/outputs/flutter-apk/anjuman_ngo-${{ steps.version.outputs.TAG }}.apk"
 
       - name: Upload APK to Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ngo-app-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: anjuman_ngo-${{ steps.version.outputs.TAG }}
+          path: build/app/outputs/flutter-apk/anjuman_ngo-${{ steps.version.outputs.TAG }}.apk
           retention-days: 30
+
+      - name: Create GitHub Release
+        if: ${{ inputs.create_release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.version.outputs.TAG }}"
+          APK_PATH="build/app/outputs/flutter-apk/anjuman_ngo-${TAG}.apk"
+          if [ "${{ github.ref_name }}" = "main" ]; then
+            gh release create "$TAG" "$APK_PATH" \
+              --target "${{ github.sha }}" \
+              --title "Anjuman Management System $TAG" \
+              --notes "Release $TAG built from branch ${{ github.ref_name }} (build #${{ steps.version.outputs.BUILD_NUMBER }})."
+          else
+            gh release create "$TAG" "$APK_PATH" \
+              --target "${{ github.sha }}" \
+              --prerelease \
+              --title "Anjuman Management System $TAG (${{ github.ref_name }})" \
+              --notes "Pre-release $TAG built from branch ${{ github.ref_name }} (build #${{ steps.version.outputs.BUILD_NUMBER }})."
+          fi

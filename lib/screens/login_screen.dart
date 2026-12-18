@@ -1,223 +1,302 @@
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import '../services/firestore_service.dart';
+import '../services/auth_service.dart';
+import '../theme/app_theme.dart';
+import 'admin/admin_dashboard.dart';
+import 'change_password_dialog.dart';
+import 'forgot_password_screen.dart';
 import 'member_dashboard.dart';
-import 'create_ngo_screen.dart';
-import 'add_member_screen.dart';
-import 'collection_screen.dart';
-import 'loan_screen.dart';
-import 'reports_screen.dart';
-import 'profile_screen.dart';
+import 'signup_screen.dart';
+import 'super_admin/super_admin_dashboard.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
+
   @override
   State<LoginScreen> createState() => _LoginScreenState();
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final _service = FirestoreService();
-  String? selectedNgo;
-  final usernameCtrl = TextEditingController();
-  final passwordCtrl = TextEditingController();
+  final _formKey = GlobalKey<FormState>();
+  final _authService = AuthService();
+  final _usernameCtrl = TextEditingController();
+  final _passwordCtrl = TextEditingController();
+  bool _obscurePassword = true;
+  bool _loading = false;
 
-  void doLogin() async {
-    if (selectedNgo == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please select your NGO first')),
-      );
-      return;
-    }
+  @override
+  void dispose() {
+    _usernameCtrl.dispose();
+    _passwordCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _doLogin() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _loading = true);
     try {
-      var user = await _service.login(
-        selectedNgoId: selectedNgo!,
-        username: usernameCtrl.text,
-        password: passwordCtrl.text,
+      final session = await _authService.login(
+        usernameOrEmail: _usernameCtrl.text,
+        password: _passwordCtrl.text,
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Welcome ${user['name']} - ${user['role']}')),
-      );
 
-      if (user['role'] == 'ngo_admin') {
+      if (session.mustChangePassword && session.role != 'super_admin') {
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(
-            builder: (_) => AdminHomeScreen(
-              ngoId: selectedNgo!,
-              username: user['username'],
-              name: user['name'],
+            builder: (_) => FirstTimePasswordScreen(
+              session: session,
+              currentTempPassword: _passwordCtrl.text,
+              onCompleted: () => _navigateToDashboard(
+                AuthSession(
+                  uid: session.uid,
+                  username: session.username,
+                  name: session.name,
+                  role: session.role,
+                  ngoId: session.ngoId,
+                  anjumanName: session.anjumanName,
+                  mustChangePassword: false,
+                ),
+              ),
+              onSkipped: () => _navigateToDashboard(session),
             ),
           ),
         );
       } else {
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(
-            builder: (_) => MemberDashboard(
-              ngoId: selectedNgo!,
-              username: user['username'],
-            ),
-          ),
-        );
+        _navigateToDashboard(session);
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.toString()),
+          backgroundColor: AppTheme.declineRed,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
   }
 
-  void showSuperAdminDialog() {
-    final emailCtrl = TextEditingController();
-    final passCtrl = TextEditingController();
+  void _navigateToDashboard(AuthSession session) {
+    Widget destination;
+    if (session.role == 'super_admin') {
+      destination = SuperAdminDashboard(session: session);
+    } else if (session.role == 'ngo_admin') {
+      destination = AdminDashboard(session: session);
+    } else {
+      destination = MemberDashboard(session: session);
+    }
 
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Super Admin Login'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: emailCtrl,
-              keyboardType: TextInputType.emailAddress,
-              decoration: const InputDecoration(labelText: 'Super Admin Email'),
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => destination),
+      (route) => false,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isWide = !AppTheme.isMobile(context);
+
+    return Scaffold(
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Color(0xFF00695C),
+              Color(0xFF00796B),
+              Color(0xFF0277BD),
+            ],
+          ),
+        ),
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: isWide ? 880 : 440),
+                child: Card(
+                  elevation: 8,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: isWide
+                      ? IntrinsicHeight(
+                          child: Row(
+                            children: [
+                              Expanded(flex: 5, child: _brandPanel()),
+                              Expanded(flex: 6, child: _loginForm()),
+                            ],
+                          ),
+                        )
+                      : Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _brandPanel(compact: true),
+                            _loginForm(),
+                          ],
+                        ),
+                ),
+              ),
             ),
-            TextField(
-              controller: passCtrl,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: 'Password'),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _brandPanel({bool compact = false}) {
+    return Container(
+      padding: EdgeInsets.all(compact ? 22 : 32),
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [AppTheme.primaryTeal, AppTheme.primaryBlue],
+        ),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment:
+            compact ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.16),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: const Icon(
+              Icons.account_balance,
+              size: 42,
+              color: Colors.white,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Anjuman\nManagement System',
+            textAlign: compact ? TextAlign.center : TextAlign.left,
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: compact ? 20 : 24,
+              fontWeight: FontWeight.bold,
+              height: 1.25,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'Unified platform for Super Admins, Anjuman Admins, and Members — '
+            'transparent share collections, EMI tracking, and loan management.',
+            textAlign: compact ? TextAlign.center : TextAlign.left,
+            style: const TextStyle(
+              color: Colors.white70,
+              fontSize: 13,
+              height: 1.4,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _loginForm() {
+    return Padding(
+      padding: const EdgeInsets.all(28),
+      child: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Sign In',
+              style: TextStyle(
+                fontSize: 24,
+                fontWeight: FontWeight.bold,
+                color: AppTheme.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Enter your assigned username (or Super Admin email) and password.',
+              style: TextStyle(fontSize: 13, color: AppTheme.textSecondary),
+            ),
+            const SizedBox(height: 22),
+            TextFormField(
+              controller: _usernameCtrl,
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(
+                labelText: 'Username / Email',
+                hintText: 'e.g. AdminAEAB0000 or AEAB0001',
+                prefixIcon: Icon(Icons.person_outline),
+              ),
+              validator: (v) =>
+                  (v == null || v.trim().isEmpty) ? 'Enter your username' : null,
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _passwordCtrl,
+              obscureText: _obscurePassword,
+              onFieldSubmitted: (_) => _doLogin(),
+              decoration: InputDecoration(
+                labelText: 'Password',
+                prefixIcon: const Icon(Icons.lock_outline),
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _obscurePassword ? Icons.visibility_off : Icons.visibility,
+                  ),
+                  onPressed: () =>
+                      setState(() => _obscurePassword = !_obscurePassword),
+                ),
+              ),
+              validator: (v) =>
+                  (v == null || v.isEmpty) ? 'Enter your password' : null,
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const ForgotPasswordScreen()),
+                ),
+                child: const Text('Forgot Password?'),
+              ),
+            ),
+            const SizedBox(height: 8),
+            ElevatedButton(
+              onPressed: _loading ? null : _doLogin,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.primaryTeal,
+                foregroundColor: Colors.white,
+              ),
+              child: _loading
+                  ? const SizedBox(
+                      height: 20,
+                      width: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Text('Login'),
+            ),
+            const SizedBox(height: 14),
+            OutlinedButton.icon(
+              onPressed: _loading
+                  ? null
+                  : () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const SignUpScreen()),
+                      ),
+              icon: const Icon(Icons.person_add_outlined),
+              label: const Text('Sign Up (Admin / Member)'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              try {
-                await FirebaseAuth.instance.signInWithEmailAndPassword(
-                  email: emailCtrl.text.trim(),
-                  password: passCtrl.text,
-                );
-                if (!ctx.mounted) return;
-                Navigator.pop(ctx);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const CreateNGOScreen()),
-                );
-              } on FirebaseAuthException catch (e) {
-                if (!ctx.mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text(e.message ?? 'Authentication failed')),
-                );
-              }
-            },
-            child: const Text('Login'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('NGO App Login')),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(children: [
-          StreamBuilder(
-            stream: _service.getNGOs(),
-            builder: (context, snapshot) {
-              if (!snapshot.hasData) return const CircularProgressIndicator();
-              var ngos = snapshot.data!.docs;
-              return DropdownButtonFormField<String>(
-                value: selectedNgo,
-                hint: const Text('Select Your NGO'),
-                items: ngos.map((d) => DropdownMenuItem(value: d.id, child: Text(d['ngoName']))).toList(),
-                onChanged: (v) => setState(() => selectedNgo = v),
-              );
-            },
-          ),
-          const SizedBox(height: 16),
-          TextField(controller: usernameCtrl, decoration: const InputDecoration(labelText: 'Username e.g. xyz001 / xyzadmin')),
-          TextField(controller: passwordCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'Password')),
-          const SizedBox(height: 20),
-          ElevatedButton(onPressed: doLogin, child: const Text('Login')),
-          const SizedBox(height: 12),
-          const Text('Forgot Password? Contact your NGO Admin.\nNGO Admin? Contact App Owner.', textAlign: TextAlign.center),
-          TextButton(
-            onPressed: showSuperAdminDialog,
-            child: const Text('Super Admin Login'),
-          ),
-        ]),
-      ),
-    );
-  }
-}
-
-class AdminHomeScreen extends StatelessWidget {
-  final String ngoId;
-  final String username;
-  final String name;
-
-  const AdminHomeScreen({
-    super.key,
-    required this.ngoId,
-    required this.username,
-    required this.name,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('Admin - $name'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.logout),
-            onPressed: () {
-              Navigator.pushAndRemoveUntil(
-                context,
-                MaterialPageRoute(builder: (_) => const LoginScreen()),
-                (route) => false,
-              );
-            },
-          ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          ListTile(
-            leading: const Icon(Icons.person_add),
-            title: const Text('Add Member'),
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AddMemberScreen(ngoId: ngoId))),
-          ),
-          ListTile(
-            leading: const Icon(Icons.payments),
-            title: const Text('Record Collection'),
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CollectionScreen(ngoId: ngoId))),
-          ),
-          ListTile(
-            leading: const Icon(Icons.account_balance),
-            title: const Text('Manage Loans'),
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => LoanScreen(ngoId: ngoId, username: username, isAdmin: true))),
-          ),
-          ListTile(
-            leading: const Icon(Icons.bar_chart),
-            title: const Text('Monthly Reports & Defaulters'),
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ReportsScreen(ngoId: ngoId))),
-          ),
-          ListTile(
-            leading: const Icon(Icons.person),
-            title: const Text('My Profile & Password'),
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ProfileScreen(ngoId: ngoId, username: username, isAdmin: true))),
-          ),
-        ],
       ),
     );
   }

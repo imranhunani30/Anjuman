@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/material.dart';
 import 'screens/login_screen.dart';
+import 'theme/app_theme.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -29,8 +30,8 @@ class NGOApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'NGO Bachat Gat App',
-      theme: ThemeData(primarySwatch: Colors.green),
+      title: 'Anjuman Management System',
+      theme: AppTheme.lightTheme(),
       home: initError != null
           ? Scaffold(
               body: Center(

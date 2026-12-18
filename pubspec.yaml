@@ -1,5 +1,5 @@
 name: ngo_app
-description: NGO Bachat Gat App
+description: Anjuman Management System
 publish_to: 'none'
 version: 1.0.0+1
 environment:
@@ -10,5 +10,11 @@ dependencies:
   firebase_core: ^2.24.0
   cloud_firestore: ^4.15.0
   firebase_auth: ^4.16.0
+  crypto: ^3.0.3
+  http: ^1.2.1
+  intl: ^0.19.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
 flutter:
   uses-material-design: true
