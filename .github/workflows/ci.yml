@@ -105,17 +105,21 @@ jobs:
       - name: Run Unit Tests
         run: flutter test
 
-      - name: Generate missing Android v2 embedding files
+      - name: Generate Android files and configure Firebase
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          mkdir -p /tmp/backup
-          cp android/app/build.gradle.kts /tmp/backup/app_build.gradle.kts
-          cp android/build.gradle.kts /tmp/backup/root_build.gradle.kts
-          flutter create --platforms=android --project-name ngo_app .
-          cp /tmp/backup/app_build.gradle.kts android/app/build.gradle.kts
-          cp /tmp/backup/root_build.gradle.kts android/build.gradle.kts
+          rm -f android/build.gradle.kts android/app/build.gradle.kts
+          flutter create --platforms=android --org com.anjuman --project-name ngo_app .
+          sed -i -E 's/(minSdk|minSdkVersion)[[:space:]]*=?[[:space:]]*flutter\.minSdkVersion/minSdk = 23/' android/app/build.gradle
+          sed -i -E 's/id "org\.jetbrains\.kotlin\.android" version "[^"]+"/id "org.jetbrains.kotlin.android" version "1.9.24"/' android/settings.gradle
+          sed -i '/id "org\.jetbrains\.kotlin\.android"/a\    id "com.google.gms.google-services" version "4.4.2" apply false' android/settings.gradle
+          sed -i '/id "dev\.flutter\.flutter-gradle-plugin"/a\    id "com.google.gms.google-services"' android/app/build.gradle
           printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+          echo "--- android/settings.gradle ---"
+          cat android/settings.gradle
+          echo "--- android/app/build.gradle ---"
+          cat android/app/build.gradle
 
       - name: Build Release APK
         run: |
