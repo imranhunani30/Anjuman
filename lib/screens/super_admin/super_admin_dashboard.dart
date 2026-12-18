@@ -4,7 +4,6 @@ import '../../models/registration_request_model.dart';
 import '../../services/auth_service.dart';
 import '../../services/firestore_service.dart';
 import '../../theme/app_theme.dart';
-import '../../utils/username_generator.dart';
 import '../login_screen.dart';
 import 'anjuman_subscription_detail_screen.dart';
 import 'registered_anjumans_view.dart';

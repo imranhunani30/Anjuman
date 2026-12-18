@@ -1649,6 +1649,14 @@ class FirestoreService {
     required String updatedBy,
   }) async {
     final enabled = newStatus == 'Active' || newStatus == 'Approved';
+    await setAnjumanEnabled(ngoId: ngoId, enabled: enabled, updatedBy: updatedBy);
+  }
+
+  Future<void> setAnjumanEnabled({
+    required String ngoId,
+    required bool enabled,
+    required String updatedBy,
+  }) async {
     await _db.collection('NGOs').doc(ngoId).update({
       'status': enabled ? 'Active' : 'Suspended',
       'isEnabled': enabled,
