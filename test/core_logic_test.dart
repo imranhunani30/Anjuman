@@ -1,8 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ngo_app/models/anjuman_model.dart';
+import 'package:ngo_app/models/closed_member_model.dart';
 import 'package:ngo_app/models/financial_settings_model.dart';
 import 'package:ngo_app/models/loan_model.dart';
 import 'package:ngo_app/models/transaction_model.dart';
+import 'package:ngo_app/models/user_model.dart';
 import 'package:ngo_app/services/loan_rules.dart';
 import 'package:ngo_app/utils/username_generator.dart';
 
@@ -279,6 +281,168 @@ void main() {
         subscriptionExpiryDate: DateTime(2027, 12, 31),
       );
       expect(disabled.effectiveDisplayStatus(now: now), 'Disabled');
+    });
+  });
+
+  group('Member Exit Settlement & ID Extraction', () {
+    test('Case A: loan-only exit requires final loan repayment', () {
+      final unsettled = LoanRules.calculateExitSettlement(
+        totalShareAmount: 0,
+        shareRefundPercentage: 100,
+        remainingLoanBalance: 6000,
+        finalLoanRepayment: 0,
+        shareRefundPaid: 0,
+      );
+      expect(unsettled.isFullySettled, isFalse);
+      expect(unsettled.unsettledLoanBalance, 6000);
+
+      final settled = LoanRules.calculateExitSettlement(
+        totalShareAmount: 0,
+        shareRefundPercentage: 100,
+        remainingLoanBalance: 6000,
+        finalLoanRepayment: 6000,
+        shareRefundPaid: 0,
+      );
+      expect(settled.isFullySettled, isTrue);
+      expect(settled.netCashImpact, 6000);
+    });
+
+    test('Case B: share-only exit applies refund percentage policy', () {
+      final settled = LoanRules.calculateExitSettlement(
+        totalShareAmount: 10000,
+        shareRefundPercentage: 90,
+        remainingLoanBalance: 0,
+        shareRefundPaid: 9000,
+      );
+      expect(settled.refundableShareAmount, 9000);
+      expect(settled.netRefundPayable, 9000);
+      expect(settled.isFullySettled, isTrue);
+      expect(settled.netCashImpact, -9000);
+    });
+
+    test('Case C: offsets 10000 refundable shares against 6000 loan yielding 4000 refund', () {
+      final summary = LoanRules.calculateExitSettlement(
+        totalShareAmount: 10000,
+        shareRefundPercentage: 100,
+        remainingLoanBalance: 6000,
+        allowShareLoanOffset: true,
+        applyShareOffset: true,
+        finalLoanRepayment: 0,
+        shareRefundPaid: 4000,
+      );
+      expect(summary.refundableShareAmount, 10000);
+      expect(summary.shareToLoanAdjustment, 6000);
+      expect(summary.loanAfterAdjustment, 0);
+      expect(summary.netRefundPayable, 4000);
+      expect(summary.isFullySettled, isTrue);
+      expect(summary.netCashImpact, -4000);
+    });
+
+    test('blocks overpayment and extracts Member ID consistently', () {
+      final overpaid = LoanRules.calculateExitSettlement(
+        totalShareAmount: 5000,
+        shareRefundPercentage: 100,
+        remainingLoanBalance: 0,
+        shareRefundPaid: 6000,
+      );
+      expect(overpaid.hasOverpayment, isTrue);
+      expect(overpaid.isFullySettled, isFalse);
+
+      expect(UserModel.extractMemberId('101', 'AEAB0001'), '101');
+      expect(UserModel.extractMemberId('', 'AEAB0001'), '0001');
+    });
+
+    test('isolates financial records by internal Member ID when username is reused', () {
+      final memberAShare = LedgerEntryModel(
+        id: 's1',
+        type: 'Share In',
+        amount: 1000,
+        principalAmount: 0,
+        interestAmount: 0,
+        feeAmount: 0,
+        memberId: '0001',
+        memberUsername: 'AEAB0001',
+        memberName: 'Member A',
+        monthKey: '2026-01',
+        monthYear: 'Jan 2026',
+        transactionRef: 'SHR1',
+        status: 'Paid',
+        remarks: '',
+        recordedBy: 'AdminAEAB0000',
+        paymentDate: DateTime(2026, 1, 10),
+        createdAt: DateTime(2026, 1, 10),
+      );
+      expect(memberAShare.matchesMember(memberId: '0001', username: 'AEAB0001'), isTrue);
+      expect(memberAShare.matchesMember(memberId: '0004', username: 'AEAB0001'), isFalse);
+
+      final closedRetained = ClosedMemberModel(
+        closureId: 'c1',
+        ngoId: 'aeab',
+        memberId: '0001',
+        username: 'AEAB0001',
+        memberName: 'Member A',
+        contactNumber: '9999999999',
+        email: '',
+        membershipStartDate: DateTime(2025, 1, 1),
+        closureDate: DateTime(2026, 12, 1),
+        reasonForLeaving: 'Voluntary Withdrawal',
+        totalSharesCount: 12,
+        totalShareAmount: 12000,
+        refundableShareAmount: 12000,
+        originalLoanAmount: 0,
+        totalEmiPaid: 0,
+        remainingLoanAtExit: 0,
+        otherDues: 0,
+        finalLoanRepayment: 0,
+        otherDuesPaid: 0,
+        loanWriteOff: 0,
+        writeOffReason: '',
+        shareToLoanAdjustment: 0,
+        shareRefundPaid: 12000,
+        finalSettlementAmount: -12000,
+        settlementStatus: 'Settled',
+        financialRecordsStatus: 'Retained',
+        closedBy: 'AdminAEAB0000',
+        transactionRef: 'EXIT1',
+      );
+      expect(closedRetained.isEligibleForReuse, isTrue);
+      expect(closedRetained.isUsernameReused, isFalse);
+
+      final closedReused = ClosedMemberModel(
+        closureId: 'c1',
+        ngoId: 'aeab',
+        memberId: '0001',
+        username: 'AEAB0001',
+        memberName: 'Member A',
+        contactNumber: '9999999999',
+        email: '',
+        membershipStartDate: DateTime(2025, 1, 1),
+        closureDate: DateTime(2026, 12, 1),
+        reasonForLeaving: 'Voluntary Withdrawal',
+        totalSharesCount: 12,
+        totalShareAmount: 12000,
+        refundableShareAmount: 12000,
+        originalLoanAmount: 0,
+        totalEmiPaid: 0,
+        remainingLoanAtExit: 0,
+        otherDues: 0,
+        finalLoanRepayment: 0,
+        otherDuesPaid: 0,
+        loanWriteOff: 0,
+        writeOffReason: '',
+        shareToLoanAdjustment: 0,
+        shareRefundPaid: 12000,
+        finalSettlementAmount: -12000,
+        settlementStatus: 'Settled',
+        financialRecordsStatus: 'Retained',
+        reusedByUsername: 'AEAB0001',
+        reusedByMemberId: '0004',
+        reassignedToName: 'Member C',
+        closedBy: 'AdminAEAB0000',
+        transactionRef: 'EXIT1',
+      );
+      expect(closedReused.isEligibleForReuse, isFalse);
+      expect(closedReused.isUsernameReused, isTrue);
     });
   });
 }

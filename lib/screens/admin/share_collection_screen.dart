@@ -141,6 +141,8 @@ class _ShareCollectionScreenState extends State<ShareCollectionScreen> {
                     ngoId: widget.session.ngoId,
                     memberUsername: member.username,
                     memberName: member.name,
+                    memberId: member.memberId,
+                    userDocId: member.docId,
                     amount: double.parse(amountCtrl.text.trim()),
                     monthDate: _selectedMonth,
                     paymentDate: paymentDate,

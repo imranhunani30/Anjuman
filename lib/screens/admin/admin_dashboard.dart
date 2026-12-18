@@ -9,6 +9,7 @@ import '../change_password_dialog.dart';
 import '../login_screen.dart';
 import 'admin_settings_screen.dart';
 import 'anjuman_details_screen.dart';
+import 'closed_members_screen.dart';
 import 'emi_collection_screen.dart';
 import 'financial_reports_screen.dart';
 import 'loan_management_screen.dart';
@@ -42,6 +43,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
   static const _menuItems = [
     (label: 'Dashboard', icon: Icons.dashboard_outlined),
     (label: 'Members', icon: Icons.people_outline),
+    (label: 'Closed Members', icon: Icons.person_off_outlined),
     (label: 'Loan Requests', icon: Icons.request_quote_outlined),
     (label: 'Loan Management', icon: Icons.account_balance_outlined),
     (label: 'EMI Collection', icon: Icons.payments_outlined),
@@ -317,18 +319,20 @@ class _AdminDashboardState extends State<AdminDashboard> {
       case 1:
         return MembersListScreen(session: widget.session, onDataChanged: _loadDashboard);
       case 2:
-        return LoanRequestsScreen(session: widget.session, onDataChanged: _loadDashboard);
+        return ClosedMembersScreen(session: widget.session, onDataChanged: _loadDashboard);
       case 3:
-        return LoanManagementScreen(session: widget.session, onDataChanged: _loadDashboard);
+        return LoanRequestsScreen(session: widget.session, onDataChanged: _loadDashboard);
       case 4:
-        return EmiCollectionScreen(session: widget.session, onDataChanged: _loadDashboard);
+        return LoanManagementScreen(session: widget.session, onDataChanged: _loadDashboard);
       case 5:
-        return ShareCollectionScreen(session: widget.session, onDataChanged: _loadDashboard);
+        return EmiCollectionScreen(session: widget.session, onDataChanged: _loadDashboard);
       case 6:
-        return FinancialReportsScreen(ngoId: widget.session.ngoId);
+        return ShareCollectionScreen(session: widget.session, onDataChanged: _loadDashboard);
       case 7:
-        return AdminSettingsScreen(session: widget.session);
+        return FinancialReportsScreen(ngoId: widget.session.ngoId);
       case 8:
+        return AdminSettingsScreen(session: widget.session);
+      case 9:
         return AnjumanDetailsScreen(
           session: widget.session,
           onPasswordChanged: () => setState(() => _showTempPassBanner = false),
@@ -499,22 +503,27 @@ class _AdminDashboardState extends State<AdminDashboard> {
                 ),
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryBlue),
-                  onPressed: () => setState(() => _selectedIndex = 5),
+                  onPressed: () => setState(() => _selectedIndex = 6),
                   icon: const Icon(Icons.savings),
                   label: const Text('Record Share'),
                 ),
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(backgroundColor: AppTheme.approveGreen),
-                  onPressed: () => setState(() => _selectedIndex = 4),
+                  onPressed: () => setState(() => _selectedIndex = 5),
                   icon: const Icon(Icons.payments),
                   label: const Text('Record EMI'),
                 ),
                 OutlinedButton.icon(
-                  onPressed: () => setState(() => _selectedIndex = 2),
+                  onPressed: () => setState(() => _selectedIndex = 3),
                   icon: const Icon(Icons.pending_actions),
                   label: Text(
                     'Loan Requests (${_summary?['pendingLoanCount'] ?? 0} Pending)',
                   ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => setState(() => _selectedIndex = 2),
+                  icon: const Icon(Icons.person_off_outlined),
+                  label: const Text('Closed Members'),
                 ),
               ],
             ),

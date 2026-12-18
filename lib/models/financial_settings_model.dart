@@ -9,6 +9,8 @@ class FinancialSettingsModel {
   final bool isShareMandatory;
   final bool allowPartialOrExtraShare;
   final bool allowMultipleSharesPerMonth;
+  final double shareRefundPercentage;
+  final bool allowShareLoanOffset;
 
   // Loan EMI settings
   final double defaultEmiAmount;
@@ -35,6 +37,8 @@ class FinancialSettingsModel {
     this.isShareMandatory = true,
     this.allowPartialOrExtraShare = true,
     this.allowMultipleSharesPerMonth = false,
+    this.shareRefundPercentage = 100.0,
+    this.allowShareLoanOffset = true,
     this.defaultEmiAmount = 0,
     this.emiCalculationMode = 'tenure',
     this.emiFrequency = 'Monthly',
@@ -73,6 +77,8 @@ class FinancialSettingsModel {
       isShareMandatory: d['isShareMandatory'] ?? true,
       allowPartialOrExtraShare: d['allowPartialOrExtraShare'] ?? true,
       allowMultipleSharesPerMonth: d['allowMultipleSharesPerMonth'] ?? false,
+      shareRefundPercentage: (d['shareRefundPercentage'] as num?)?.toDouble() ?? 100.0,
+      allowShareLoanOffset: d['allowShareLoanOffset'] ?? true,
       defaultEmiAmount: (d['defaultEmiAmount'] as num?)?.toDouble() ?? 0,
       emiCalculationMode: (d['emiCalculationMode'] ?? 'tenure').toString(),
       emiFrequency: (d['emiFrequency'] ?? 'Monthly').toString(),
@@ -97,6 +103,8 @@ class FinancialSettingsModel {
         'isShareMandatory': isShareMandatory,
         'allowPartialOrExtraShare': allowPartialOrExtraShare,
         'allowMultipleSharesPerMonth': allowMultipleSharesPerMonth,
+        'shareRefundPercentage': shareRefundPercentage,
+        'allowShareLoanOffset': allowShareLoanOffset,
         'defaultEmiAmount': defaultEmiAmount,
         'emiCalculationMode': emiCalculationMode,
         'emiFrequency': emiFrequency,

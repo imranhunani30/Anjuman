@@ -47,6 +47,7 @@ class LoanModel {
   final String id;
   final String ngoId;
   final String anjumanName;
+  final String memberId;
   final String memberUsername;
   final String memberName;
   final double amount;
@@ -70,6 +71,7 @@ class LoanModel {
     required this.id,
     required this.ngoId,
     required this.anjumanName,
+    this.memberId = '',
     required this.memberUsername,
     required this.memberName,
     required this.amount,
@@ -90,6 +92,13 @@ class LoanModel {
     this.schedule = const [],
   });
 
+  bool matchesMember({required String memberId, required String username}) {
+    if (this.memberId.isNotEmpty && memberId.isNotEmpty) {
+      return this.memberId == memberId;
+    }
+    return this.memberId.isEmpty && memberUsername == username;
+  }
+
   factory LoanModel.fromDoc(DocumentSnapshot doc, {String? ngoId}) {
     final d = (doc.data() as Map<String, dynamic>?) ?? {};
     final rawSchedule = d['emiSchedule'];
@@ -104,6 +113,7 @@ class LoanModel {
       id: doc.id,
       ngoId: (d['ngoId'] ?? ngoId ?? '').toString(),
       anjumanName: (d['anjumanName'] ?? '').toString(),
+      memberId: (d['memberId'] ?? '').toString(),
       memberUsername: (d['memberUsername'] ?? '').toString(),
       memberName: (d['memberName'] ?? d['memberUsername'] ?? '').toString(),
       amount: (d['amount'] as num?)?.toDouble() ?? 0,

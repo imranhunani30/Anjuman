@@ -8,15 +8,22 @@ import '../../services/firestore_service.dart';
 import '../../services/loan_rules.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/username_generator.dart';
+import 'member_exit_settlement_screen.dart';
 
 class MemberDetailScreen extends StatefulWidget {
   final AuthSession session;
   final String memberUsername;
+  final String memberId;
+  final String userDocId;
+  final bool usesMemberId;
 
   const MemberDetailScreen({
     super.key,
     required this.session,
     required this.memberUsername,
+    this.memberId = '',
+    this.userDocId = '',
+    this.usesMemberId = false,
   });
 
   @override
@@ -156,6 +163,8 @@ class _MemberDetailScreenState extends State<MemberDetailScreen> {
                     ngoId: widget.session.ngoId,
                     memberUsername: member.username,
                     memberName: member.name,
+                    memberId: member.memberId,
+                    userDocId: member.docId,
                     amount: double.parse(amountCtrl.text.trim()),
                     monthDate: monthDate,
                     paymentDate: paymentDate,
@@ -369,6 +378,8 @@ class _MemberDetailScreenState extends State<MemberDetailScreen> {
                       loanId: activeLoan.id,
                       memberUsername: member.username,
                       memberName: member.name,
+                      memberId: member.memberId,
+                      userDocId: member.docId,
                       totalReceived: double.parse(amountCtrl.text.trim()),
                       feeAmount: double.tryParse(feeCtrl.text.trim()) ?? 0,
                       monthDate: monthDate,
@@ -470,7 +481,12 @@ class _MemberDetailScreenState extends State<MemberDetailScreen> {
     return Scaffold(
       appBar: AppBar(title: Text('Member Details — ${widget.memberUsername}')),
       body: StreamBuilder<UserModel?>(
-        stream: _service.streamMember(widget.session.ngoId, widget.memberUsername),
+        stream: _service.streamMember(
+          widget.session.ngoId,
+          widget.memberUsername,
+          userDocId: widget.userDocId,
+          memberId: widget.memberId,
+        ),
         builder: (context, memberSnap) {
           if (memberSnap.hasError) {
             return Center(child: Text('Error: ${memberSnap.error}'));
@@ -493,6 +509,8 @@ class _MemberDetailScreenState extends State<MemberDetailScreen> {
                 stream: _service.streamLoans(
                   widget.session.ngoId,
                   memberUsername: member.username,
+                  memberId: member.memberId,
+                  usesMemberId: member.usesMemberId,
                 ),
                 builder: (context, loansSnap) {
                   final loans = loansSnap.data ?? [];
@@ -528,6 +546,33 @@ class _MemberDetailScreenState extends State<MemberDetailScreen> {
                               icon: const Icon(Icons.payments),
                               label: const Text('Record Monthly EMI'),
                             ),
+                            if (member.status != 'Closed')
+                              ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppTheme.declineRed,
+                                ),
+                                onPressed: () async {
+                                  final closed = await Navigator.push<bool>(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) =>
+                                          MemberExitSettlementScreen(
+                                        session: widget.session,
+                                        memberUsername: member.username,
+                                        memberId: member.memberId,
+                                        userDocId: member.docId,
+                                      ),
+                                    ),
+                                  );
+                                  if (closed == true && context.mounted) {
+                                    Navigator.pop(context);
+                                  }
+                                },
+                                icon: const Icon(Icons.person_off),
+                                label: const Text(
+                                  'Remove Member / Close Membership',
+                                ),
+                              ),
                           ],
                         ),
                         const SizedBox(height: 16),
@@ -600,6 +645,7 @@ class _MemberDetailScreenState extends State<MemberDetailScreen> {
                                 ),
                                 const Divider(),
                                 _infoRow('Full Name', member.name),
+                                _infoRow('Member ID', member.memberId),
                                 _infoRow('Username', member.username),
                                 _infoRow('Anjuman', member.anjumanName.isEmpty ? widget.session.anjumanName : member.anjumanName),
                                 _infoRow('Contact Number', member.contactNumber),
@@ -663,6 +709,8 @@ class _MemberDetailScreenState extends State<MemberDetailScreen> {
                           stream: _service.streamMemberShares(
                             widget.session.ngoId,
                             member.username,
+                            memberId: member.memberId,
+                            usesMemberId: member.usesMemberId,
                           ),
                           builder: (context, shareSnap) {
                             final entries = shareSnap.data ?? [];
@@ -727,6 +775,8 @@ class _MemberDetailScreenState extends State<MemberDetailScreen> {
                           stream: _service.streamMemberLoanPayments(
                             widget.session.ngoId,
                             member.username,
+                            memberId: member.memberId,
+                            usesMemberId: member.usesMemberId,
                           ),
                           builder: (context, emiSnap) {
                             final entries = emiSnap.data ?? [];

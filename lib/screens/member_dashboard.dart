@@ -81,10 +81,14 @@ class _MemberDashboardState extends State<MemberDashboard> {
           widget.session.ngoId,
           widget.session.username,
           _selectedMonth,
+          memberId: widget.session.memberId,
+          userDocId: widget.session.userDocId,
         ),
         _service.evaluateMemberLoanEligibility(
           ngoId: widget.session.ngoId,
           username: widget.session.username,
+          memberId: widget.session.memberId,
+          userDocId: widget.session.userDocId,
         ),
       ]);
       if (!mounted) return;
@@ -160,6 +164,7 @@ class _MemberDashboardState extends State<MemberDashboard> {
                 await _authService.changeCurrentUserPassword(
                   ngoId: widget.session.ngoId,
                   username: widget.session.username,
+                  userDocId: widget.session.userDocId,
                   oldPassword: oldCtrl.text,
                   newPassword: newCtrl.text,
                 );
@@ -196,7 +201,11 @@ class _MemberDashboardState extends State<MemberDashboard> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text('${widget.session.anjumanName} — ${widget.session.username}'),
+        title: Text(
+          widget.session.memberId.isNotEmpty
+              ? '${widget.session.anjumanName} — ${widget.session.username} (ID ${widget.session.memberId})'
+              : '${widget.session.anjumanName} — ${widget.session.username}',
+        ),
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
@@ -496,6 +505,8 @@ class _MemberDashboardState extends State<MemberDashboard> {
                   stream: _service.streamLoans(
                     widget.session.ngoId,
                     memberUsername: widget.session.username,
+                    memberId: widget.session.memberId,
+                    usesMemberId: widget.session.usesMemberId,
                   ),
                   builder: (context, snap) {
                     if (snap.hasError) {
@@ -549,6 +560,8 @@ class _MemberDashboardState extends State<MemberDashboard> {
                   stream: _service.streamMemberShares(
                     widget.session.ngoId,
                     widget.session.username,
+                    memberId: widget.session.memberId,
+                    usesMemberId: widget.session.usesMemberId,
                   ),
                   builder: (context, snap) {
                     if (snap.hasError) {
@@ -611,6 +624,8 @@ class _MemberDashboardState extends State<MemberDashboard> {
                   stream: _service.streamMemberLoanPayments(
                     widget.session.ngoId,
                     widget.session.username,
+                    memberId: widget.session.memberId,
+                    usesMemberId: widget.session.usesMemberId,
                   ),
                   builder: (context, snap) {
                     if (snap.hasError) {

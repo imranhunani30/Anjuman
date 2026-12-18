@@ -2,25 +2,32 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import '../models/anjuman_model.dart';
+import '../models/user_model.dart';
 import '../utils/username_generator.dart';
 
 class AuthSession {
   final String uid;
+  final String memberId;
+  final String userDocId;
   final String username;
   final String name;
   final String role; // 'super_admin' | 'ngo_admin' | 'member'
   final String ngoId;
   final String anjumanName;
   final bool mustChangePassword;
+  final bool usesMemberId;
 
   const AuthSession({
     required this.uid,
+    this.memberId = '',
+    this.userDocId = '',
     required this.username,
     required this.name,
     required this.role,
     required this.ngoId,
     required this.anjumanName,
     required this.mustChangePassword,
+    this.usesMemberId = false,
   });
 }
 
@@ -82,8 +89,12 @@ class AuthService {
     }
 
     final idx = indexDoc.data()!;
-    if ((idx['status'] ?? 'Active') == 'Suspended') {
+    final idxStatus = (idx['status'] ?? 'Active').toString();
+    if (idxStatus == 'Suspended') {
       throw 'Your account has been suspended. Please contact your administrator.';
+    }
+    if (idxStatus == 'Closed') {
+      throw 'Your membership has been closed and your account has been deactivated. Please contact your Anjuman Admin.';
     }
 
     final authEmail = (idx['authEmail'] ?? syntheticAuthEmail(key)).toString();
@@ -130,31 +141,57 @@ class AuthService {
       throw 'Your Anjuman subscription has expired. Please contact the platform administrator to renew your subscription and continue using the application.';
     }
 
-    final userDoc = await _db
-        .collection('NGOs')
-        .doc(ngoId)
-        .collection('Users')
-        .doc(username)
-        .get();
-    if (!userDoc.exists) {
+    final usersCol = _db.collection('NGOs').doc(ngoId).collection('Users');
+    final mappedDocId = (mapping['userDocId'] ?? mapping['memberId'] ?? '').toString();
+    DocumentSnapshot<Map<String, dynamic>>? userDoc;
+
+    if (mappedDocId.isNotEmpty) {
+      final snap = await usersCol.doc(mappedDocId).get();
+      if (snap.exists) userDoc = snap;
+    }
+    if (userDoc == null && username.isNotEmpty) {
+      final snap = await usersCol.doc(username).get();
+      if (snap.exists) userDoc = snap;
+    }
+    if (userDoc == null) {
+      final q = await usersCol.where('uid', isEqualTo: uid).limit(1).get();
+      if (q.docs.isNotEmpty) userDoc = q.docs.first;
+    }
+
+    if (userDoc == null || !userDoc.exists) {
       await _auth.signOut();
       throw 'User profile missing inside Anjuman.';
     }
 
     final userData = userDoc.data()!;
-    if ((userData['status'] ?? 'Active') == 'Suspended') {
+    final userStatus = (userData['status'] ?? 'Active').toString();
+    if (userStatus == 'Suspended') {
       await _auth.signOut();
       throw 'Your account is suspended.';
     }
+    if (userStatus == 'Closed') {
+      await _auth.signOut();
+      throw 'Your membership has been closed and your account has been deactivated.';
+    }
+
+    final resolvedRole = (userData['role'] ?? role).toString();
+    final resolvedMemberId = resolvedRole == 'member'
+        ? UserModel.extractMemberId(userData['memberId'], username)
+        : '';
+    final usesMemberId = userData['usesMemberId'] == true ||
+        (userDoc.id.isNotEmpty && userDoc.id != username);
 
     return AuthSession(
       uid: uid,
+      memberId: resolvedMemberId,
+      userDocId: userDoc.id,
       username: username,
       name: (userData['name'] ?? username).toString(),
-      role: (userData['role'] ?? role).toString(),
+      role: resolvedRole,
       ngoId: ngoId,
       anjumanName: (ngoDoc.data()?['ngoName'] ?? ngoId).toString(),
       mustChangePassword: userData['mustChangePassword'] == true,
+      usesMemberId: usesMemberId,
     );
   }
 
@@ -243,6 +280,7 @@ class AuthService {
   Future<void> changeCurrentUserPassword({
     required String ngoId,
     required String username,
+    String? userDocId,
     required String oldPassword,
     required String newPassword,
   }) async {
@@ -265,12 +303,21 @@ class AuthService {
     final hash = PasswordSecurity.hashPassword(newPassword, salt);
 
     if (ngoId.isNotEmpty) {
-      await _db
-          .collection('NGOs')
-          .doc(ngoId)
-          .collection('Users')
-          .doc(username)
-          .update({
+      final usersCol = _db.collection('NGOs').doc(ngoId).collection('Users');
+      String resolvedDocId = (userDocId ?? '').trim();
+      if (resolvedDocId.isEmpty) {
+        final uidMap = await _db.collection('UsersByUid').doc(user.uid).get();
+        resolvedDocId =
+            (uidMap.data()?['userDocId'] ?? uidMap.data()?['memberId'] ?? '')
+                .toString();
+      }
+      var targetRef = usersCol.doc(
+        resolvedDocId.isNotEmpty ? resolvedDocId : username,
+      );
+      if (!(await targetRef.get()).exists && resolvedDocId != username) {
+        targetRef = usersCol.doc(username);
+      }
+      await targetRef.update({
         'mustChangePassword': false,
         'passwordHash': hash,
         'passwordSalt': salt,

@@ -30,7 +30,23 @@ service cloud.firestore {
     }
 
     function isOwnUser(ngoId, userId) {
-      return isMemberOfNGO(ngoId) && uidMapping().username == userId;
+      return isMemberOfNGO(ngoId) && (
+        ('userDocId' in uidMapping() && uidMapping().userDocId != '')
+          ? uidMapping().userDocId == userId
+          : uidMapping().username == userId
+      );
+    }
+
+    function isOwnMemberRecord() {
+      return ('memberId' in resource.data && resource.data.memberId != '')
+        ? ('memberId' in uidMapping() && resource.data.memberId == uidMapping().memberId)
+        : (resource.data.memberUsername == uidMapping().username);
+    }
+
+    function isOwnMemberNotification() {
+      return ('recipientMemberId' in resource.data && resource.data.recipientMemberId != '')
+        ? ('memberId' in uidMapping() && resource.data.recipientMemberId == uidMapping().memberId)
+        : (resource.data.recipientUsername == uidMapping().username);
     }
 
     function isAnyNgoAdmin() {
@@ -59,6 +75,12 @@ service cloud.firestore {
           request.resource.data.uid == request.auth.uid &&
           request.resource.data.role == 'member');
       allow update: if isSuperAdmin() ||
+        (isAnyNgoAdmin() &&
+          isAnjumanAccessible(uidMapping().ngoId) &&
+          resource.data.ngoId == uidMapping().ngoId &&
+          resource.data.role == 'member' &&
+          request.resource.data.ngoId == uidMapping().ngoId &&
+          request.resource.data.role == 'member') ||
         (hasUidMapping() && uidMapping().username == resource.data.username &&
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'ngoId', 'uid', 'status']));
       allow delete: if isSuperAdmin();
@@ -72,7 +94,12 @@ service cloud.firestore {
         (isSignedIn() &&
           request.auth.uid == uid &&
           request.resource.data.role == 'member');
-      allow update, delete: if isSuperAdmin();
+      allow update: if isSuperAdmin();
+      allow delete: if isSuperAdmin() ||
+        (isAnyNgoAdmin() &&
+          isAnjumanAccessible(uidMapping().ngoId) &&
+          resource.data.ngoId == uidMapping().ngoId &&
+          resource.data.role == 'member');
     }
 
     // Anjuman Admin Registration Requests
@@ -138,9 +165,9 @@ service cloud.firestore {
           (isAdminOfNGO(ngoId) && isAnjumanAccessible(ngoId)) ||
           (isOwnUser(ngoId, userId) && isAnjumanAccessible(ngoId) &&
             !request.resource.data.diff(resource.data).affectedKeys().hasAny([
-              'role', 'ngoId', 'uid', 'status', 'totalSharesCount',
-              'totalShareAmount', 'totalEmiPaid', 'remainingLoanBalance',
-              'currentLoanStatus'
+              'memberId', 'userDocId', 'role', 'ngoId', 'uid', 'status',
+              'totalSharesCount', 'totalShareAmount', 'totalEmiPaid',
+              'remainingLoanBalance', 'currentLoanStatus'
             ]));
         allow delete: if isSuperAdmin();
       }
@@ -148,34 +175,65 @@ service cloud.firestore {
       match /Shares/{docId} {
         allow read: if isSuperAdmin() ||
           (isAnjumanAccessible(ngoId) && (isAdminOfNGO(ngoId) ||
-            (isMemberOfNGO(ngoId) && resource.data.memberUsername == uidMapping().username)));
-        allow create, update: if isSuperAdmin() || (isAdminOfNGO(ngoId) && isAnjumanAccessible(ngoId));
-        allow delete: if isSuperAdmin();
+            (isMemberOfNGO(ngoId) && isOwnMemberRecord())));
+        allow create, update, delete: if isSuperAdmin() ||
+          (isAdminOfNGO(ngoId) && isAnjumanAccessible(ngoId));
       }
 
       match /Loans/{docId} {
         allow read: if isSuperAdmin() ||
           (isAnjumanAccessible(ngoId) && (isAdminOfNGO(ngoId) ||
-            (isMemberOfNGO(ngoId) && resource.data.memberUsername == uidMapping().username)));
+            (isMemberOfNGO(ngoId) && isOwnMemberRecord())));
         allow create: if isMemberOfNGO(ngoId) &&
           isAnjumanAccessible(ngoId) &&
           request.resource.data.memberUsername == uidMapping().username &&
+          (!('memberId' in uidMapping()) ||
+            uidMapping().memberId == '' ||
+            request.resource.data.memberId == uidMapping().memberId) &&
           request.resource.data.status == 'Pending';
-        allow update: if isSuperAdmin() || (isAdminOfNGO(ngoId) && isAnjumanAccessible(ngoId));
-        allow delete: if isSuperAdmin();
+        allow update, delete: if isSuperAdmin() ||
+          (isAdminOfNGO(ngoId) && isAnjumanAccessible(ngoId));
       }
 
       match /LoanPayments/{docId} {
         allow read: if isSuperAdmin() ||
           (isAnjumanAccessible(ngoId) && (isAdminOfNGO(ngoId) ||
-            (isMemberOfNGO(ngoId) && resource.data.memberUsername == uidMapping().username)));
-        allow create, update: if isSuperAdmin() || (isAdminOfNGO(ngoId) && isAnjumanAccessible(ngoId));
+            (isMemberOfNGO(ngoId) && isOwnMemberRecord())));
+        allow create, update, delete: if isSuperAdmin() ||
+          (isAdminOfNGO(ngoId) && isAnjumanAccessible(ngoId));
+      }
+
+      match /ClosedMembers/{closureId} {
+        allow read, create, update: if isSuperAdmin() ||
+          (isAdminOfNGO(ngoId) && isAnjumanAccessible(ngoId));
         allow delete: if isSuperAdmin();
+      }
+
+      match /UsernameHistory/{docId} {
+        allow read: if isSuperAdmin() ||
+          (isAdminOfNGO(ngoId) && isAnjumanAccessible(ngoId));
+        allow create: if isSuperAdmin() ||
+          (isAdminOfNGO(ngoId) && isAnjumanAccessible(ngoId)) ||
+          (isSignedIn() &&
+            !hasUidMapping() &&
+            isAnjumanAccessible(ngoId) &&
+            request.resource.data.action == 'AssignedNew');
+        allow update, delete: if isSuperAdmin();
       }
 
       match /Ledger/{docId} {
         allow read, create: if isSuperAdmin() || (isAdminOfNGO(ngoId) && isAnjumanAccessible(ngoId));
-        allow update, delete: if isSuperAdmin();
+        allow update: if isSuperAdmin() ||
+          (isAdminOfNGO(ngoId) &&
+            isAnjumanAccessible(ngoId) &&
+            (
+              (request.resource.data.anonymized == true &&
+                request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly(['memberId', 'memberUsername', 'memberName', 'anonymized', 'archivedAt'])) ||
+              (!('memberId' in resource.data) &&
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberId']))
+            ));
+        allow delete: if isSuperAdmin();
       }
 
       match /AuditLogs/{docId} {
@@ -186,12 +244,13 @@ service cloud.firestore {
       match /Notifications/{docId} {
         allow read: if isSuperAdmin() ||
           (isAnjumanAccessible(ngoId) && (isAdminOfNGO(ngoId) ||
-            (isMemberOfNGO(ngoId) && resource.data.recipientUsername == uidMapping().username)));
+            (isMemberOfNGO(ngoId) && isOwnMemberNotification())));
         allow create: if isSuperAdmin() || (isMemberOfNGO(ngoId) && isAnjumanAccessible(ngoId));
         allow update: if isSuperAdmin() ||
           (isAnjumanAccessible(ngoId) && (isAdminOfNGO(ngoId) ||
-            (isMemberOfNGO(ngoId) && resource.data.recipientUsername == uidMapping().username)));
-        allow delete: if isSuperAdmin();
+            (isMemberOfNGO(ngoId) && isOwnMemberNotification())));
+        allow delete: if isSuperAdmin() ||
+          (isAdminOfNGO(ngoId) && isAnjumanAccessible(ngoId));
       }
     }
   }

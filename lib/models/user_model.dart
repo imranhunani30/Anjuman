@@ -2,7 +2,10 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'anjuman_model.dart';
 
 class UserModel {
+  final String docId;
+  final String memberId;
   final String username;
+  final bool usesMemberId;
   final String uid;
   final String ngoId;
   final String anjumanName;
@@ -27,7 +30,10 @@ class UserModel {
   final DateTime createdAt;
 
   const UserModel({
+    this.docId = '',
+    this.memberId = '',
     required this.username,
+    this.usesMemberId = false,
     required this.uid,
     required this.ngoId,
     required this.anjumanName,
@@ -52,9 +58,22 @@ class UserModel {
     required this.createdAt,
   });
 
+  static String extractMemberId(dynamic rawId, String username) {
+    final s = rawId?.toString().trim() ?? '';
+    if (s.isNotEmpty) return s;
+    final match = RegExp(r'(\d+)$').firstMatch(username);
+    return match != null ? match.group(1)! : username;
+  }
+
   factory UserModel.fromMap(Map<String, dynamic> d, {String? idFallback, String? ngoFallback}) {
+    final uname = (d['username'] ?? idFallback ?? '').toString();
+    final mId = extractMemberId(d['memberId'], uname);
+    final docIdVal = (idFallback ?? uname).toString();
     return UserModel(
-      username: (d['username'] ?? idFallback ?? '').toString(),
+      docId: docIdVal,
+      memberId: mId,
+      username: uname,
+      usesMemberId: d['usesMemberId'] == true || (docIdVal.isNotEmpty && docIdVal != uname),
       uid: (d['uid'] ?? '').toString(),
       ngoId: (d['ngoId'] ?? ngoFallback ?? '').toString(),
       anjumanName: (d['anjumanName'] ?? '').toString(),

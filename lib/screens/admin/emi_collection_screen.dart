@@ -174,6 +174,7 @@ class _EmiCollectionScreenState extends State<EmiCollectionScreen> {
                       loanId: loan.id,
                       memberUsername: loan.memberUsername,
                       memberName: loan.memberName,
+                      memberId: loan.memberId,
                       totalReceived: double.parse(amountCtrl.text.trim()),
                       feeAmount: double.tryParse(feeCtrl.text.trim()) ?? 0,
                       monthDate: _selectedMonth,

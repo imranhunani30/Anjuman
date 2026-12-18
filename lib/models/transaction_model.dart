@@ -8,6 +8,7 @@ class LedgerEntryModel {
   final double principalAmount;
   final double interestAmount;
   final double feeAmount;
+  final String memberId;
   final String memberUsername;
   final String memberName;
   final String monthKey;
@@ -26,6 +27,7 @@ class LedgerEntryModel {
     required this.principalAmount,
     required this.interestAmount,
     required this.feeAmount,
+    this.memberId = '',
     required this.memberUsername,
     required this.memberName,
     required this.monthKey,
@@ -37,6 +39,13 @@ class LedgerEntryModel {
     required this.paymentDate,
     required this.createdAt,
   });
+
+  bool matchesMember({required String memberId, required String username}) {
+    if (this.memberId.isNotEmpty && memberId.isNotEmpty) {
+      return this.memberId == memberId;
+    }
+    return this.memberId.isEmpty && memberUsername == username;
+  }
 
   factory LedgerEntryModel.fromDoc(DocumentSnapshot doc) {
     final d = (doc.data() as Map<String, dynamic>?) ?? {};
@@ -50,6 +59,7 @@ class LedgerEntryModel {
       principalAmount: (d['principalAmount'] as num?)?.toDouble() ?? 0,
       interestAmount: (d['interestAmount'] as num?)?.toDouble() ?? 0,
       feeAmount: (d['feeAmount'] as num?)?.toDouble() ?? 0,
+      memberId: (d['memberId'] ?? '').toString(),
       memberUsername: (d['memberUsername'] ?? '').toString(),
       memberName: (d['memberName'] ?? d['memberUsername'] ?? '').toString(),
       monthKey: monthKey,

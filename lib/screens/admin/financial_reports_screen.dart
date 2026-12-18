@@ -64,8 +64,21 @@ class _FinancialReportsScreenState extends State<FinancialReportsScreen> {
                   !AppFormatters.matchesMonth(e.monthKey, e.monthYear, _selectedMonth)) {
                 return false;
               }
-              if (_selectedMember != 'All' && e.memberUsername != _selectedMember) {
-                return false;
+              if (_selectedMember != 'All') {
+                UserModel? matchedMember;
+                for (final m in members) {
+                  if (m.memberId == _selectedMember) {
+                    matchedMember = m;
+                    break;
+                  }
+                }
+                final fallbackUname = matchedMember?.username ?? '';
+                if (!e.matchesMember(
+                  memberId: _selectedMember,
+                  username: fallbackUname,
+                )) {
+                  return false;
+                }
               }
               if (_selectedType != 'All' && e.type != _selectedType) {
                 return false;
@@ -133,8 +146,8 @@ class _FinancialReportsScreenState extends State<FinancialReportsScreen> {
                                 const DropdownMenuItem(value: 'All', child: Text('All Members')),
                                 ...members.map(
                                   (m) => DropdownMenuItem(
-                                    value: m.username,
-                                    child: Text('${m.name} (${m.username})'),
+                                    value: m.memberId,
+                                    child: Text('${m.name} (ID ${m.memberId} • ${m.username})'),
                                   ),
                                 ),
                               ],

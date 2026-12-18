@@ -46,6 +46,8 @@ class _LoanScreenState extends State<LoanScreen> {
       final elig = await _service.evaluateMemberLoanEligibility(
         ngoId: widget.session.ngoId,
         username: widget.session.username,
+        memberId: widget.session.memberId,
+        userDocId: widget.session.userDocId,
       );
       if (!mounted) return;
       _amountCtrl.text = settings.defaultLoanAmount.toStringAsFixed(0);
@@ -75,6 +77,8 @@ class _LoanScreenState extends State<LoanScreen> {
         ngoId: widget.session.ngoId,
         memberUsername: widget.session.username,
         memberName: widget.session.name,
+        memberId: widget.session.memberId,
+        userDocId: widget.session.userDocId,
         amount: amount,
         tenureMonths: tenure,
         purpose: _purposeCtrl.text,

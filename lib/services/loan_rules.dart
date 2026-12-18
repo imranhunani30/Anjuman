@@ -67,6 +67,51 @@ class EmiDueSummary {
   );
 }
 
+class ExitSettlementSummary {
+  final double totalShareAmount;
+  final double refundableShareAmount;
+  final double remainingLoanBalance;
+  final double otherDues;
+  final double shareToLoanAdjustment;
+  final double loanAfterAdjustment;
+  final double finalLoanRepayment;
+  final double otherDuesPaid;
+  final double loanWriteOff;
+  final double netRefundPayable;
+  final double shareRefundPaid;
+  final double unsettledLoanBalance;
+  final double unsettledOtherDues;
+  final double unpaidRefundBalance;
+  final double netCashImpact;
+  final bool hasOverpayment;
+  final bool isFullySettled;
+
+  const ExitSettlementSummary({
+    required this.totalShareAmount,
+    required this.refundableShareAmount,
+    required this.remainingLoanBalance,
+    required this.otherDues,
+    required this.shareToLoanAdjustment,
+    required this.loanAfterAdjustment,
+    required this.finalLoanRepayment,
+    required this.otherDuesPaid,
+    required this.loanWriteOff,
+    required this.netRefundPayable,
+    required this.shareRefundPaid,
+    required this.unsettledLoanBalance,
+    required this.unsettledOtherDues,
+    required this.unpaidRefundBalance,
+    required this.netCashImpact,
+    required this.hasOverpayment,
+    required this.isFullySettled,
+  });
+
+  double get totalRemainingUnsettled =>
+      ((unsettledLoanBalance + unsettledOtherDues + unpaidRefundBalance) * 100)
+          .roundToDouble() /
+      100;
+}
+
 /// Interest-free Anjuman loan and share rules: pooled member shares are
 /// distributed among members without interest and repaid purely toward principal.
 class LoanRules {
@@ -339,6 +384,83 @@ class LoanRules {
       eligible: reasons.isEmpty,
       reasons: reasons,
       maxPermittedAmount: _round2(maxByBalance),
+    );
+  }
+
+  /// Computes member exit settlement across Cases A (loan only), B (shares only),
+  /// and C (both loan and refundable shares with optional share-to-loan offset).
+  static ExitSettlementSummary calculateExitSettlement({
+    required double totalShareAmount,
+    required double shareRefundPercentage,
+    required double remainingLoanBalance,
+    double otherDues = 0,
+    bool allowShareLoanOffset = true,
+    bool applyShareOffset = true,
+    double finalLoanRepayment = 0,
+    double otherDuesPaid = 0,
+    double loanWriteOff = 0,
+    double? shareRefundPaid,
+  }) {
+    final safeShares = max(0.0, _round2(totalShareAmount));
+    final safePct = shareRefundPercentage.clamp(0.0, 100.0);
+    final refundableShares = _round2(safeShares * (safePct / 100.0));
+    final safeLoan = max(0.0, _round2(remainingLoanBalance));
+    final safeOtherDues = max(0.0, _round2(otherDues));
+
+    final adjustment = (allowShareLoanOffset && applyShareOffset)
+        ? _round2(min(refundableShares, safeLoan))
+        : 0.0;
+    final loanAfterAdj = max(0.0, _round2(safeLoan - adjustment));
+    final netRefundPayable = max(0.0, _round2(refundableShares - adjustment));
+
+    final safeLoanRepay = max(0.0, _round2(finalLoanRepayment));
+    final safeOtherPaid = max(0.0, _round2(otherDuesPaid));
+    final safeWriteOff = max(0.0, _round2(loanWriteOff));
+    final actualRefundPaid = max(
+      0.0,
+      _round2(shareRefundPaid ?? netRefundPayable),
+    );
+
+    final unsettledLoan = max(
+      0.0,
+      _round2(loanAfterAdj - safeLoanRepay - safeWriteOff),
+    );
+    final unsettledOther = max(0.0, _round2(safeOtherDues - safeOtherPaid));
+    final unpaidRefund = max(0.0, _round2(netRefundPayable - actualRefundPaid));
+
+    final hasOverpayment =
+        (safeLoanRepay + safeWriteOff) > (loanAfterAdj + 0.01) ||
+        safeOtherPaid > (safeOtherDues + 0.01) ||
+        actualRefundPaid > (netRefundPayable + 0.01);
+
+    final settled =
+        !hasOverpayment &&
+        unsettledLoan <= 0.01 &&
+        unsettledOther <= 0.01 &&
+        unpaidRefund <= 0.01;
+
+    final netCashImpact = _round2(
+      safeLoanRepay + safeOtherPaid - actualRefundPaid,
+    );
+
+    return ExitSettlementSummary(
+      totalShareAmount: safeShares,
+      refundableShareAmount: refundableShares,
+      remainingLoanBalance: safeLoan,
+      otherDues: safeOtherDues,
+      shareToLoanAdjustment: adjustment,
+      loanAfterAdjustment: loanAfterAdj,
+      finalLoanRepayment: safeLoanRepay,
+      otherDuesPaid: safeOtherPaid,
+      loanWriteOff: safeWriteOff,
+      netRefundPayable: netRefundPayable,
+      shareRefundPaid: actualRefundPaid,
+      unsettledLoanBalance: unsettledLoan,
+      unsettledOtherDues: unsettledOther,
+      unpaidRefundBalance: unpaidRefund,
+      netCashImpact: netCashImpact,
+      hasOverpayment: hasOverpayment,
+      isFullySettled: settled,
     );
   }
 

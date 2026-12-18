@@ -45,6 +45,10 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
   final _minSharesRequiredCtrl = TextEditingController();
   bool _requireSufficientBalance = true;
 
+  // Member exit & share refund policy
+  final _shareRefundPctCtrl = TextEditingController(text: '100');
+  bool _allowShareLoanOffset = true;
+
   @override
   void initState() {
     super.initState();
@@ -62,6 +66,7 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
     _maxLoanCtrl.dispose();
     _maxActiveLoansCtrl.dispose();
     _minSharesRequiredCtrl.dispose();
+    _shareRefundPctCtrl.dispose();
     super.dispose();
   }
 
@@ -91,6 +96,8 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
       _maxActiveLoansCtrl.text = s.maxActiveLoansPerMember.toString();
       _minSharesRequiredCtrl.text = s.minSharesRequiredForLoan.toString();
       _requireSufficientBalance = s.requireSufficientAnjumanBalance;
+      _shareRefundPctCtrl.text = s.shareRefundPercentage.toStringAsFixed(0);
+      _allowShareLoanOffset = s.allowShareLoanOffset;
 
       setState(() => _loading = false);
     } catch (e) {
@@ -139,6 +146,9 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
         maxActiveLoansPerMember: int.parse(_maxActiveLoansCtrl.text.trim()),
         minSharesRequiredForLoan: int.parse(_minSharesRequiredCtrl.text.trim()),
         requireSufficientAnjumanBalance: _requireSufficientBalance,
+        shareRefundPercentage:
+            double.parse(_shareRefundPctCtrl.text.trim()).clamp(0.0, 100.0),
+        allowShareLoanOffset: _allowShareLoanOffset,
       );
 
       await _service.updateFinancialSettings(
@@ -448,6 +458,58 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
                           value: _requireSufficientBalance,
                           onChanged: (v) =>
                               setState(() => _requireSufficientBalance = v),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                // Section 4: Member Exit & Share Refund Policy
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Member Exit & Share Refund Policy',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.primaryTeal,
+                          ),
+                        ),
+                        const Divider(),
+                        TextFormField(
+                          controller: _shareRefundPctCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          decoration: const InputDecoration(
+                            labelText: 'Refundable Share Percentage (%) *',
+                            helperText:
+                                'Percentage of contributed shares refundable when a member closes membership (0–100%).',
+                          ),
+                          validator: (v) {
+                            final n = double.tryParse(v?.trim() ?? '');
+                            if (n == null || n < 0 || n > 100) {
+                              return 'Enter percentage between 0 and 100';
+                            }
+                            return null;
+                          },
+                        ),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text(
+                            'Allow Share-to-Loan Offset on Exit',
+                          ),
+                          subtitle: const Text(
+                            'Permits adjusting refundable shares against any remaining loan balance during exit settlement.',
+                          ),
+                          value: _allowShareLoanOffset,
+                          onChanged: (v) =>
+                              setState(() => _allowShareLoanOffset = v),
                         ),
                       ],
                     ),
