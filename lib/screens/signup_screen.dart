@@ -342,6 +342,19 @@ class _SignUpScreenState extends State<SignUpScreen> {
                             validator: (v) => _requiredValidator(v, 'Operating duration'),
                           ),
                         ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          initialValue: '1 Month',
+                          readOnly: true,
+                          enabled: false,
+                          decoration: const InputDecoration(
+                            labelText: 'License Duration (Trial)',
+                            prefixIcon: Icon(Icons.verified_user_outlined),
+                            suffixIcon: Icon(Icons.lock_outline, size: 18),
+                            helperText:
+                                'Default 1-Month trial period assigned on registration (controlled by Super Admin).',
+                          ),
+                        ),
                         const SizedBox(height: 18),
                         _sectionTitle('Personal Details of the Applicant'),
                         const SizedBox(height: 10),

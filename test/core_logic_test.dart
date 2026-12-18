@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ngo_app/models/anjuman_model.dart';
 import 'package:ngo_app/models/financial_settings_model.dart';
 import 'package:ngo_app/models/loan_model.dart';
 import 'package:ngo_app/models/transaction_model.dart';
@@ -203,6 +204,81 @@ void main() {
         remainingPrincipal: loan.remainingBalance,
       );
       expect(foreclose.principalComponent, 10000);
+    });
+  });
+
+  group('SubscriptionHelper', () {
+    test('calculates exact 1 Year expiry (18 Dec 2025 -> 18 Dec 2026)', () {
+      final start = DateTime(2025, 12, 18);
+      final expiry = SubscriptionHelper.addDuration(start, 1, 'years');
+      expect(expiry, DateTime(2026, 12, 18));
+    });
+
+    test('preserves remaining days on active renewal and starts from now when expired', () {
+      final activeRenewal = SubscriptionHelper.calculateRenewalExpiry(
+        existingExpiry: DateTime(2026, 12, 31),
+        amount: 1,
+        unit: 'years',
+        now: DateTime(2026, 12, 18),
+      );
+      expect(activeRenewal, DateTime(2027, 12, 31));
+
+      final expiredRenewal = SubscriptionHelper.calculateRenewalExpiry(
+        existingExpiry: DateTime(2026, 12, 10),
+        amount: 1,
+        unit: 'years',
+        now: DateTime(2026, 12, 18),
+      );
+      expect(expiredRenewal, DateTime(2027, 12, 18));
+    });
+
+    test('computes dynamic remaining days and effective display status', () {
+      final now = DateTime(2026, 12, 18);
+      final expiringSoon = AnjumanModel(
+        id: 'a1',
+        ngoName: 'Anjuman A',
+        shortCode: 'a1',
+        abbreviation: 'AA',
+        adminUsername: 'AdminAA0000',
+        adminName: 'Admin',
+        contactNumber: '9999999999',
+        email: '',
+        operatingDuration: '1 Year',
+        declaredMemberCount: 10,
+        shareAmount: 1000,
+        availableBalance: 0,
+        totalRemainingLoan: 0,
+        nextMemberNumber: 1,
+        status: 'Active',
+        isEnabled: true,
+        createdAt: DateTime(2025, 12, 18),
+        subscriptionExpiryDate: DateTime(2026, 12, 31),
+      );
+      expect(expiringSoon.remainingSubscriptionDays(now: now), 13);
+      expect(expiringSoon.effectiveDisplayStatus(now: now), 'Expiring Soon');
+      expect(expiringSoon.isExpiringSoon(now: now), isTrue);
+
+      final disabled = AnjumanModel(
+        id: 'a2',
+        ngoName: 'Anjuman B',
+        shortCode: 'a2',
+        abbreviation: 'AB',
+        adminUsername: 'AdminAB0000',
+        adminName: 'Admin',
+        contactNumber: '9999999999',
+        email: '',
+        operatingDuration: '1 Year',
+        declaredMemberCount: 10,
+        shareAmount: 1000,
+        availableBalance: 0,
+        totalRemainingLoan: 0,
+        nextMemberNumber: 1,
+        status: 'Suspended',
+        isEnabled: false,
+        createdAt: DateTime(2025, 12, 18),
+        subscriptionExpiryDate: DateTime(2027, 12, 31),
+      );
+      expect(disabled.effectiveDisplayStatus(now: now), 'Disabled');
     });
   });
 }

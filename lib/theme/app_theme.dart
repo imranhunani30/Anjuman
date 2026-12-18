@@ -97,14 +97,21 @@ class AppTheme {
     switch (status.toLowerCase()) {
       case 'approved':
       case 'active':
+      case 'enabled':
       case 'paid':
       case 'completed':
         return approveGreen;
+      case 'expiring soon':
+      case 'pending':
+        return pendingAmber;
+      case 'expired':
       case 'declined':
       case 'rejected':
-      case 'suspended':
       case 'reversed':
         return declineRed;
+      case 'disabled':
+      case 'suspended':
+        return Colors.grey.shade700;
       default:
         return pendingAmber;
     }

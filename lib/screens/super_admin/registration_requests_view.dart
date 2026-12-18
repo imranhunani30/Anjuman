@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../models/anjuman_model.dart';
 import '../../models/registration_request_model.dart';
 import '../../services/firestore_service.dart';
 import '../../services/sms_service.dart';
@@ -26,25 +27,143 @@ class _RegistrationRequestsViewState extends State<RegistrationRequestsView> {
   bool _processing = false;
 
   Future<void> _approve(RegistrationRequestModel req) async {
+    String selectedPreset = '1 Year';
+    int customAmount = 1;
+    String customUnit = 'months';
+    final customCtrl = TextEditingController(text: '1');
+    final formKey = GlobalKey<FormState>();
+
+    (int, String) resolveDuration() {
+      switch (selectedPreset) {
+        case '1 Month (Trial)':
+          return (1, 'months');
+        case '6 Months':
+          return (6, 'months');
+        case '1 Year':
+          return (1, 'years');
+        default:
+          return (customAmount > 0 ? customAmount : 1, customUnit);
+      }
+    }
+
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Approve Anjuman Registration?'),
-        content: Text(
-          'Approving "${req.anjumanName}" will create the Anjuman, generate '
-          'a unique Admin username (e.g. Admin${UsernameGenerator.buildAbbreviation(req.anjumanName)}0000) '
-          'and temporary password, and send credentials to ${req.contactNumber}.',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.approveGreen),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Approve & Create Admin'),
-          ),
-        ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) {
+          final now = DateTime.now();
+          final (amt, unit) = resolveDuration();
+          final previewExpiry = SubscriptionHelper.addDuration(now, amt, unit);
+          final label = SubscriptionHelper.formatDurationLabel(amt, unit);
+
+          return AlertDialog(
+            title: const Text('Approve & Activate License'),
+            content: SingleChildScrollView(
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Approving "${req.anjumanName}" will create Admin${UsernameGenerator.buildAbbreviation(req.anjumanName)}0000 '
+                      'and activate the Anjuman license.',
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      value: selectedPreset,
+                      decoration: const InputDecoration(
+                        labelText: 'Select License Duration *',
+                      ),
+                      items: const [
+                        DropdownMenuItem(
+                            value: '1 Month (Trial)', child: Text('1 Month (Trial)')),
+                        DropdownMenuItem(value: '6 Months', child: Text('6 Months')),
+                        DropdownMenuItem(value: '1 Year', child: Text('1 Year')),
+                        DropdownMenuItem(
+                            value: 'Custom', child: Text('Custom (Days / Months / Years)')),
+                      ],
+                      onChanged: (v) =>
+                          setLocal(() => selectedPreset = v ?? '1 Year'),
+                    ),
+                    if (selectedPreset == 'Custom') ...[
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: customCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(labelText: 'Duration'),
+                              onChanged: (v) => setLocal(
+                                () => customAmount = int.tryParse(v.trim()) ?? 1,
+                              ),
+                              validator: (v) {
+                                final n = int.tryParse(v?.trim() ?? '');
+                                if (n == null || n <= 0) return 'Enter > 0';
+                                return null;
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              value: customUnit,
+                              decoration: const InputDecoration(labelText: 'Unit'),
+                              items: const [
+                                DropdownMenuItem(value: 'days', child: Text('Days')),
+                                DropdownMenuItem(value: 'months', child: Text('Months')),
+                                DropdownMenuItem(value: 'years', child: Text('Years')),
+                              ],
+                              onChanged: (v) =>
+                                  setLocal(() => customUnit = v ?? 'months'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppTheme.approveGreen.withOpacity(0.08),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        'Registration Date: ${AppFormatters.dateShort(now)}\n'
+                        'License Duration: $label\n'
+                        'Expiry Date: ${AppFormatters.dateShort(previewExpiry)}',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.approveGreen,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Cancel')),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: AppTheme.approveGreen),
+                onPressed: () {
+                  if (!formKey.currentState!.validate()) return;
+                  Navigator.pop(ctx, true);
+                },
+                child: const Text('Approve & Create Admin'),
+              ),
+            ],
+          );
+        },
       ),
     );
+    final (amt, unit) = resolveDuration();
+    customCtrl.dispose();
     if (confirm != true) return;
 
     setState(() => _processing = true);
@@ -52,11 +171,14 @@ class _RegistrationRequestsViewState extends State<RegistrationRequestsView> {
       final result = await widget.service.approveRegistrationRequest(
         requestId: req.id,
         reviewedBy: widget.reviewer,
+        licenseAmount: amt,
+        licenseUnit: unit,
       );
       if (!mounted) return;
       final adminUsername = result['adminUsername'].toString();
       final tempPass = result['temporaryPassword'].toString();
       final smsResult = result['smsResult'] as SmsDispatchResult;
+      final expDate = result['expiryDate'] as DateTime;
 
       await showDialog(
         context: context,
@@ -74,6 +196,10 @@ class _RegistrationRequestsViewState extends State<RegistrationRequestsView> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('Anjuman: ${result['anjumanName']}'),
+              Text(
+                'License: ${result['licenseDuration']} (Expires ${AppFormatters.dateShort(expDate)})',
+                style: const TextStyle(fontSize: 13, color: AppTheme.approveGreen),
+              ),
               const SizedBox(height: 10),
               Container(
                 width: double.infinity,
@@ -201,6 +327,7 @@ class _RegistrationRequestsViewState extends State<RegistrationRequestsView> {
               _detail('Anjuman Name', r.anjumanName),
               _detail('Total Members', '${r.totalMembers}'),
               _detail('Operating Duration', r.operatingDuration),
+              _detail('Requested License', '${r.requestedLicenseDuration} (Trial)'),
               _detail('Contact Number', r.contactNumber),
               _detail('Email ID', r.anjumanEmail.isEmpty ? '-' : r.anjumanEmail),
               const Divider(height: 20),

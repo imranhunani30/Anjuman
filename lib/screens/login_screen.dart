@@ -187,17 +187,6 @@ class _LoginScreenState extends State<LoginScreen> {
               height: 1.25,
             ),
           ),
-          const SizedBox(height: 10),
-          Text(
-            'Unified platform for Super Admins, Anjuman Admins, and Members — '
-            'transparent share collections, EMI tracking, and loan management.',
-            textAlign: compact ? TextAlign.center : TextAlign.left,
-            style: const TextStyle(
-              color: Colors.white70,
-              fontSize: 13,
-              height: 1.4,
-            ),
-          ),
         ],
       ),
     );
@@ -220,18 +209,13 @@ class _LoginScreenState extends State<LoginScreen> {
                 color: AppTheme.textPrimary,
               ),
             ),
-            const SizedBox(height: 6),
-            const Text(
-              'Enter your assigned username (or Super Admin email) and password.',
-              style: TextStyle(fontSize: 13, color: AppTheme.textSecondary),
-            ),
             const SizedBox(height: 22),
             TextFormField(
               controller: _usernameCtrl,
               textInputAction: TextInputAction.next,
               decoration: const InputDecoration(
-                labelText: 'Username / Email',
-                hintText: 'e.g. AdminAEAB0000 or AEAB0001',
+                labelText: 'Username',
+                hintText: 'Enter Username',
                 prefixIcon: Icon(Icons.person_outline),
               ),
               validator: (v) =>
@@ -293,7 +277,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         MaterialPageRoute(builder: (_) => const SignUpScreen()),
                       ),
               icon: const Icon(Icons.person_add_outlined),
-              label: const Text('Sign Up (Admin / Member)'),
+              label: const Text('Sign Up'),
             ),
           ],
         ),

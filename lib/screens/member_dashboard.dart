@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import '../models/anjuman_model.dart';
 import '../models/loan_model.dart';
 import '../models/transaction_model.dart';
 import '../services/auth_service.dart';
@@ -29,12 +31,43 @@ class _MemberDashboardState extends State<MemberDashboard> {
   bool _loading = true;
   String? _error;
   late bool _showTempPassBanner;
+  StreamSubscription<AnjumanModel?>? _anjumanSub;
+  bool _kickedOut = false;
 
   @override
   void initState() {
     super.initState();
     _showTempPassBanner = widget.session.mustChangePassword;
+    _listenSubscriptionStatus();
     _loadData();
+  }
+
+  @override
+  void dispose() {
+    _anjumanSub?.cancel();
+    super.dispose();
+  }
+
+  void _listenSubscriptionStatus() {
+    _anjumanSub = _service.streamAnjuman(widget.session.ngoId).listen((a) async {
+      if (a == null || _kickedOut || !mounted) return;
+      if (!a.isAccountEnabled || a.isExpired()) {
+        _kickedOut = true;
+        final msg = !a.isAccountEnabled
+            ? 'Your Anjuman account has temporarily been disabled. Please contact the platform administrator for assistance.'
+            : 'Your Anjuman subscription has expired. Please contact the platform administrator to renew your subscription and continue using the application.';
+        await _authService.signOut();
+        if (!mounted) return;
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(builder: (_) => const LoginScreen()),
+          (route) => false,
+        );
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(msg), backgroundColor: AppTheme.declineRed),
+        );
+      }
+    });
   }
 
   Future<void> _loadData() async {

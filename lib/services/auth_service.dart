@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import '../models/anjuman_model.dart';
 import '../utils/username_generator.dart';
 
 class AuthSession {
@@ -119,10 +120,14 @@ class AuthService {
       await _auth.signOut();
       throw 'Associated Anjuman record was not found.';
     }
-    final ngoStatus = (ngoDoc.data()?['status'] ?? 'Active').toString();
-    if (ngoStatus == 'Suspended') {
+    final ngo = AnjumanModel.fromDoc(ngoDoc);
+    if (!ngo.isAccountEnabled) {
       await _auth.signOut();
-      throw 'This Anjuman is currently suspended. Contact Super Admin.';
+      throw 'Your Anjuman account has temporarily been disabled. Please contact the platform administrator for assistance.';
+    }
+    if (ngo.isExpired()) {
+      await _auth.signOut();
+      throw 'Your Anjuman subscription has expired. Please contact the platform administrator to renew your subscription and continue using the application.';
     }
 
     final userDoc = await _db

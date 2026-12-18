@@ -25,7 +25,10 @@ class FirestoreService {
         .where('status', whereIn: ['Active', 'Approved'])
         .snapshots()
         .map((snap) {
-          final list = snap.docs.map(AnjumanModel.fromDoc).toList();
+          final list = snap.docs
+              .map(AnjumanModel.fromDoc)
+              .where((a) => a.isAccountEnabled && !a.isExpired())
+              .toList();
           list.sort((a, b) => a.ngoName.toLowerCase().compareTo(b.ngoName.toLowerCase()));
           return list;
         });
@@ -75,6 +78,7 @@ class FirestoreService {
       'totalMembers': totalMembers,
       'contactNumber': contactNumber.trim(),
       'operatingDuration': operatingDuration.trim(),
+      'requestedLicenseDuration': '1 Month',
       'anjumanEmail': anjumanEmail.trim(),
       'applicantName': applicantName.trim(),
       'gender': gender,
@@ -106,12 +110,14 @@ class FirestoreService {
     });
   }
 
-  /// Approves a pending Anjuman registration, creates the Anjuman, initializes
-  /// financial settings, generates Admin<ABBR>0000 + temporary password, provisions
-  /// Firebase Auth, and sends credentials via SMS.
+  /// Approves a pending Anjuman registration, creates the Anjuman with the
+  /// selected license duration, initializes financial settings, generates
+  /// Admin<ABBR>0000 + temporary password, provisions Firebase Auth, and sends credentials.
   Future<Map<String, dynamic>> approveRegistrationRequest({
     required String requestId,
     required String reviewedBy,
+    int licenseAmount = 1,
+    String licenseUnit = 'months',
   }) async {
     final reqRef = _db.collection('RegistrationRequests').doc(requestId);
     final reqSnap = await reqRef.get();
@@ -152,10 +158,13 @@ class FirestoreService {
     final salt = PasswordSecurity.generateSalt();
     final passwordHash = PasswordSecurity.hashPassword(tempPassword, salt);
     final now = DateTime.now();
+    final licenseLabel = SubscriptionHelper.formatDurationLabel(licenseAmount, licenseUnit);
+    final expiryDate = SubscriptionHelper.addDuration(now, licenseAmount, licenseUnit);
 
     final ngoRef = _db.collection('NGOs').doc(ngoId);
     final userRef = ngoRef.collection('Users').doc(adminUsername);
     final settingsRef = ngoRef.collection('Settings').doc('financial');
+    final renewalRef = ngoRef.collection('SubscriptionRenewals').doc();
     final indexRef = _db.collection('UserIndex').doc(adminUsername.toLowerCase());
     final byUidRef = _db.collection('UsersByUid').doc(uid);
 
@@ -178,13 +187,31 @@ class FirestoreService {
         'contactNumber': req.contactNumber,
         'email': req.anjumanEmail,
         'operatingDuration': req.operatingDuration,
+        'city': req.city,
+        'state': req.state,
+        'address': req.address,
         'declaredMemberCount': req.totalMembers,
         'shareAmount': 1000.0,
         'availableBalance': 0.0,
         'totalRemainingLoan': 0.0,
         'status': 'Active',
+        'isEnabled': true,
         'nextMemberNumber': 1,
         'createdAt': now,
+        'subscriptionStartDate': now,
+        'subscriptionExpiryDate': expiryDate,
+        'licenseDuration': licenseLabel,
+        'subscriptionStatus': 'Active',
+        'lastRenewalDate': now,
+      });
+
+      tx.set(renewalRef, {
+        'previousExpiryDate': null,
+        'renewalDate': now,
+        'durationAdded': licenseLabel,
+        'newExpiryDate': expiryDate,
+        'renewedBy': reviewedBy,
+        'actionType': 'Initial License',
       });
 
       tx.set(settingsRef, FinancialSettingsModel.defaults().toMap());
@@ -235,6 +262,8 @@ class FirestoreService {
         'reviewedBy': reviewedBy,
         'generatedNgoId': ngoId,
         'generatedAdminUsername': adminUsername,
+        'approvedLicenseDuration': licenseLabel,
+        'subscriptionExpiryDate': expiryDate,
       });
     });
 
@@ -254,6 +283,8 @@ class FirestoreService {
       'adminUsername': adminUsername,
       'temporaryPassword': tempPassword,
       'contactNumber': req.contactNumber,
+      'licenseDuration': licenseLabel,
+      'expiryDate': expiryDate,
       'smsResult': smsResult,
     };
   }
@@ -1617,11 +1648,89 @@ class FirestoreService {
     required String newStatus,
     required String updatedBy,
   }) async {
+    final enabled = newStatus == 'Active' || newStatus == 'Approved';
     await _db.collection('NGOs').doc(ngoId).update({
-      'status': newStatus,
+      'status': enabled ? 'Active' : 'Suspended',
+      'isEnabled': enabled,
       'updatedBy': updatedBy,
       'updatedAt': DateTime.now(),
     });
+  }
+
+  /// Renews an Anjuman's subscription (Super Admin only).
+  /// Preserves remaining days if active, or starts from now if expired.
+  Future<DateTime> renewAnjumanSubscription({
+    required String ngoId,
+    required int amount,
+    required String unit,
+    required String renewedBy,
+  }) async {
+    if (amount <= 0) throw 'License duration must be greater than zero.';
+    final ngoRef = _db.collection('NGOs').doc(ngoId);
+    final renewalRef = ngoRef.collection('SubscriptionRenewals').doc();
+    final now = DateTime.now();
+    late DateTime newExpiry;
+
+    await _db.runTransaction((tx) async {
+      final snap = await tx.get(ngoRef);
+      if (!snap.exists) throw 'Anjuman not found.';
+      final anjuman = AnjumanModel.fromDoc(snap);
+      final prevExpiry = anjuman.subscriptionExpiryDate;
+      newExpiry = SubscriptionHelper.calculateRenewalExpiry(
+        existingExpiry: prevExpiry,
+        amount: amount,
+        unit: unit,
+        now: now,
+      );
+      final durationLabel = SubscriptionHelper.formatDurationLabel(amount, unit);
+
+      tx.update(ngoRef, {
+        'subscriptionStartDate': anjuman.subscriptionStartDate ?? now,
+        'subscriptionExpiryDate': newExpiry,
+        'licenseDuration': durationLabel,
+        'subscriptionStatus': 'Active',
+        'lastRenewalDate': now,
+        'updatedBy': renewedBy,
+        'updatedAt': now,
+      });
+
+      tx.set(renewalRef, {
+        'previousExpiryDate': prevExpiry,
+        'renewalDate': now,
+        'durationAdded': durationLabel,
+        'newExpiryDate': newExpiry,
+        'renewedBy': renewedBy,
+        'actionType': 'Renewal',
+      });
+    });
+
+    return newExpiry;
+  }
+
+  Stream<List<SubscriptionRenewalModel>> streamSubscriptionRenewals(String ngoId) {
+    return _db
+        .collection('NGOs')
+        .doc(ngoId)
+        .collection('SubscriptionRenewals')
+        .snapshots()
+        .map((snap) {
+          final list = snap.docs.map(SubscriptionRenewalModel.fromDoc).toList();
+          list.sort((a, b) => b.renewalDate.compareTo(a.renewalDate));
+          return list;
+        });
+  }
+
+  Stream<List<UserModel>> streamAllAnjumanUsers(String ngoId) {
+    return _db
+        .collection('NGOs')
+        .doc(ngoId)
+        .collection('Users')
+        .snapshots()
+        .map((snap) {
+          final list = snap.docs.map((d) => UserModel.fromDoc(d, ngoId: ngoId)).toList();
+          list.sort((a, b) => a.username.compareTo(b.username));
+          return list;
+        });
   }
 
   Future<void> toggleUserStatus({

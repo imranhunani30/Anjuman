@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../models/anjuman_model.dart';
 import '../../services/auth_service.dart';
 import '../../services/firestore_service.dart';
 import '../../theme/app_theme.dart';
@@ -33,6 +35,9 @@ class _AdminDashboardState extends State<AdminDashboard> {
   Map<String, dynamic>? _summary;
   bool _loadingSummary = true;
   String? _summaryError;
+  AnjumanModel? _anjuman;
+  StreamSubscription<AnjumanModel?>? _anjumanSub;
+  bool _kickedOut = false;
 
   static const _menuItems = [
     (label: 'Dashboard', icon: Icons.dashboard_outlined),
@@ -50,7 +55,38 @@ class _AdminDashboardState extends State<AdminDashboard> {
   void initState() {
     super.initState();
     _showTempPassBanner = widget.session.mustChangePassword;
+    _listenSubscriptionStatus();
     _loadDashboard();
+  }
+
+  @override
+  void dispose() {
+    _anjumanSub?.cancel();
+    super.dispose();
+  }
+
+  void _listenSubscriptionStatus() {
+    _anjumanSub = _service.streamAnjuman(widget.session.ngoId).listen((a) async {
+      if (a == null || _kickedOut || !mounted) return;
+      if (!a.isAccountEnabled || a.isExpired()) {
+        _kickedOut = true;
+        final msg = !a.isAccountEnabled
+            ? 'Your Anjuman account has temporarily been disabled. Please contact the platform administrator for assistance.'
+            : 'Your Anjuman subscription has expired. Please contact the platform administrator to renew your subscription and continue using the application.';
+        await _authService.signOut();
+        if (!mounted) return;
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(builder: (_) => const LoginScreen()),
+          (route) => false,
+        );
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(msg), backgroundColor: AppTheme.declineRed),
+        );
+      } else {
+        setState(() => _anjuman = a);
+      }
+    });
   }
 
   Future<void> _loadDashboard() async {
@@ -310,6 +346,31 @@ class _AdminDashboardState extends State<AdminDashboard> {
         children: [
           if (_showTempPassBanner)
             TempPasswordReminderBanner(onChangeNow: _openChangePasswordDialog),
+
+          if (_anjuman != null && _anjuman!.isExpiringSoon())
+            Container(
+              margin: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppTheme.pendingAmber.withOpacity(0.12),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppTheme.pendingAmber.withOpacity(0.5)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.timer_outlined, color: AppTheme.pendingAmber),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Your subscription will expire in ${_anjuman!.remainingSubscriptionDays()} day(s)'
+                      '${_anjuman!.subscriptionExpiryDate != null ? ' (${AppFormatters.dateShort(_anjuman!.subscriptionExpiryDate!)})' : ''}. '
+                      'Please contact the platform administrator for renewal.',
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
+              ),
+            ),
 
           // Month and Year Selection Header
           Wrap(

@@ -37,12 +37,24 @@ service cloud.firestore {
       return hasUidMapping() && uidMapping().role == 'ngo_admin';
     }
 
+    function ngoData(ngoId) {
+      return get(/databases/$(database)/documents/NGOs/$(ngoId)).data;
+    }
+
+    // Enforces subscription expiry and Super Admin enable/disable at database level
+    function isAnjumanAccessible(ngoId) {
+      return ngoData(ngoId).isEnabled != false &&
+        ngoData(ngoId).status in ['Active', 'Approved'] &&
+        (!('subscriptionExpiryDate' in ngoData(ngoId)) ||
+          ngoData(ngoId).subscriptionExpiryDate > request.time);
+    }
+
     // Top-level lookup for username-only login (single doc get only; no public list)
     match /UserIndex/{usernameKey} {
       allow get: if true;
       allow list: if isSuperAdmin();
       allow create: if isSuperAdmin() ||
-        isAnyNgoAdmin() ||
+        (isAnyNgoAdmin() && isAnjumanAccessible(uidMapping().ngoId)) ||
         (isSignedIn() &&
           request.resource.data.uid == request.auth.uid &&
           request.resource.data.role == 'member');
@@ -56,7 +68,7 @@ service cloud.firestore {
       allow get: if isSignedIn() && (request.auth.uid == uid || isSuperAdmin());
       allow list: if isSuperAdmin();
       allow create: if isSuperAdmin() ||
-        isAnyNgoAdmin() ||
+        (isAnyNgoAdmin() && isAnjumanAccessible(uidMapping().ngoId)) ||
         (isSignedIn() &&
           request.auth.uid == uid &&
           request.resource.data.role == 'member');
@@ -76,38 +88,55 @@ service cloud.firestore {
 
     // Per-Anjuman Multi-Tenant Collections
     match /NGOs/{ngoId} {
-      // Approved Anjumans are readable for the Member Sign-Up dropdown; full read for Super Admin & own Anjuman members
-      allow read: if resource.data.status in ['Active', 'Approved'] ||
+      allow read: if (resource.data.isEnabled != false &&
+          resource.data.status in ['Active', 'Approved'] &&
+          (!('subscriptionExpiryDate' in resource.data) ||
+            resource.data.subscriptionExpiryDate > request.time)) ||
         isSuperAdmin() ||
         isMemberOfNGO(ngoId);
 
       allow create, delete: if isSuperAdmin();
 
       allow update: if isSuperAdmin() ||
-        isAdminOfNGO(ngoId) ||
+        (isAdminOfNGO(ngoId) && isAnjumanAccessible(ngoId) &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+            'isEnabled', 'status', 'subscriptionStartDate',
+            'subscriptionExpiryDate', 'licenseDuration',
+            'subscriptionStatus', 'lastRenewalDate'
+          ])) ||
         (isSignedIn() &&
           !hasUidMapping() &&
+          resource.data.isEnabled != false &&
           resource.data.status in ['Active', 'Approved'] &&
+          (!('subscriptionExpiryDate' in resource.data) ||
+            resource.data.subscriptionExpiryDate > request.time) &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nextMemberNumber']) &&
           request.resource.data.nextMemberNumber == resource.data.nextMemberNumber + 1);
 
+      match /SubscriptionRenewals/{docId} {
+        allow read: if isSuperAdmin() || isAdminOfNGO(ngoId);
+        allow create, update, delete: if isSuperAdmin();
+      }
+
       match /Settings/{docId} {
-        allow read: if isSuperAdmin() || isMemberOfNGO(ngoId);
-        allow create, update: if isSuperAdmin() || isAdminOfNGO(ngoId);
+        allow read: if isSuperAdmin() || (isMemberOfNGO(ngoId) && isAnjumanAccessible(ngoId));
+        allow create, update: if isSuperAdmin() || (isAdminOfNGO(ngoId) && isAnjumanAccessible(ngoId));
         allow delete: if isSuperAdmin();
       }
 
       match /Users/{userId} {
-        allow read: if isSuperAdmin() || isAdminOfNGO(ngoId) || isOwnUser(ngoId, userId);
+        allow read: if isSuperAdmin() ||
+          ((isAdminOfNGO(ngoId) || isOwnUser(ngoId, userId)) && isAnjumanAccessible(ngoId));
         allow create: if isSuperAdmin() ||
-          isAdminOfNGO(ngoId) ||
+          (isAdminOfNGO(ngoId) && isAnjumanAccessible(ngoId)) ||
           (isSignedIn() &&
+            isAnjumanAccessible(ngoId) &&
             request.resource.data.uid == request.auth.uid &&
             request.resource.data.ngoId == ngoId &&
             request.resource.data.role == 'member');
         allow update: if isSuperAdmin() ||
-          isAdminOfNGO(ngoId) ||
-          (isOwnUser(ngoId, userId) &&
+          (isAdminOfNGO(ngoId) && isAnjumanAccessible(ngoId)) ||
+          (isOwnUser(ngoId, userId) && isAnjumanAccessible(ngoId) &&
             !request.resource.data.diff(resource.data).affectedKeys().hasAny([
               'role', 'ngoId', 'uid', 'status', 'totalSharesCount',
               'totalShareAmount', 'totalEmiPaid', 'remainingLoanBalance',
@@ -118,49 +147,50 @@ service cloud.firestore {
 
       match /Shares/{docId} {
         allow read: if isSuperAdmin() ||
-          isAdminOfNGO(ngoId) ||
-          (isMemberOfNGO(ngoId) && resource.data.memberUsername == uidMapping().username);
-        allow create, update: if isSuperAdmin() || isAdminOfNGO(ngoId);
+          (isAnjumanAccessible(ngoId) && (isAdminOfNGO(ngoId) ||
+            (isMemberOfNGO(ngoId) && resource.data.memberUsername == uidMapping().username)));
+        allow create, update: if isSuperAdmin() || (isAdminOfNGO(ngoId) && isAnjumanAccessible(ngoId));
         allow delete: if isSuperAdmin();
       }
 
       match /Loans/{docId} {
         allow read: if isSuperAdmin() ||
-          isAdminOfNGO(ngoId) ||
-          (isMemberOfNGO(ngoId) && resource.data.memberUsername == uidMapping().username);
+          (isAnjumanAccessible(ngoId) && (isAdminOfNGO(ngoId) ||
+            (isMemberOfNGO(ngoId) && resource.data.memberUsername == uidMapping().username)));
         allow create: if isMemberOfNGO(ngoId) &&
+          isAnjumanAccessible(ngoId) &&
           request.resource.data.memberUsername == uidMapping().username &&
           request.resource.data.status == 'Pending';
-        allow update: if isSuperAdmin() || isAdminOfNGO(ngoId);
+        allow update: if isSuperAdmin() || (isAdminOfNGO(ngoId) && isAnjumanAccessible(ngoId));
         allow delete: if isSuperAdmin();
       }
 
       match /LoanPayments/{docId} {
         allow read: if isSuperAdmin() ||
-          isAdminOfNGO(ngoId) ||
-          (isMemberOfNGO(ngoId) && resource.data.memberUsername == uidMapping().username);
-        allow create, update: if isSuperAdmin() || isAdminOfNGO(ngoId);
+          (isAnjumanAccessible(ngoId) && (isAdminOfNGO(ngoId) ||
+            (isMemberOfNGO(ngoId) && resource.data.memberUsername == uidMapping().username)));
+        allow create, update: if isSuperAdmin() || (isAdminOfNGO(ngoId) && isAnjumanAccessible(ngoId));
         allow delete: if isSuperAdmin();
       }
 
       match /Ledger/{docId} {
-        allow read, create: if isSuperAdmin() || isAdminOfNGO(ngoId);
+        allow read, create: if isSuperAdmin() || (isAdminOfNGO(ngoId) && isAnjumanAccessible(ngoId));
         allow update, delete: if isSuperAdmin();
       }
 
       match /AuditLogs/{docId} {
-        allow read, create: if isSuperAdmin() || isAdminOfNGO(ngoId);
+        allow read, create: if isSuperAdmin() || (isAdminOfNGO(ngoId) && isAnjumanAccessible(ngoId));
         allow update, delete: if isSuperAdmin();
       }
 
       match /Notifications/{docId} {
         allow read: if isSuperAdmin() ||
-          isAdminOfNGO(ngoId) ||
-          (isMemberOfNGO(ngoId) && resource.data.recipientUsername == uidMapping().username);
-        allow create: if isSuperAdmin() || isMemberOfNGO(ngoId);
+          (isAnjumanAccessible(ngoId) && (isAdminOfNGO(ngoId) ||
+            (isMemberOfNGO(ngoId) && resource.data.recipientUsername == uidMapping().username)));
+        allow create: if isSuperAdmin() || (isMemberOfNGO(ngoId) && isAnjumanAccessible(ngoId));
         allow update: if isSuperAdmin() ||
-          isAdminOfNGO(ngoId) ||
-          (isMemberOfNGO(ngoId) && resource.data.recipientUsername == uidMapping().username);
+          (isAnjumanAccessible(ngoId) && (isAdminOfNGO(ngoId) ||
+            (isMemberOfNGO(ngoId) && resource.data.recipientUsername == uidMapping().username)));
         allow delete: if isSuperAdmin();
       }
     }

@@ -7,6 +7,7 @@ class RegistrationRequestModel {
   final int totalMembers;
   final String contactNumber;
   final String operatingDuration;
+  final String requestedLicenseDuration;
   final String anjumanEmail;
   final String applicantName;
   final String gender;
@@ -28,6 +29,7 @@ class RegistrationRequestModel {
     required this.totalMembers,
     required this.contactNumber,
     required this.operatingDuration,
+    this.requestedLicenseDuration = '1 Month',
     required this.anjumanEmail,
     required this.applicantName,
     required this.gender,
@@ -52,6 +54,8 @@ class RegistrationRequestModel {
       totalMembers: (d['totalMembers'] as num?)?.toInt() ?? 0,
       contactNumber: (d['contactNumber'] ?? '').toString(),
       operatingDuration: (d['operatingDuration'] ?? '').toString(),
+      requestedLicenseDuration:
+          (d['requestedLicenseDuration'] ?? '1 Month').toString(),
       anjumanEmail: (d['anjumanEmail'] ?? '').toString(),
       applicantName: (d['applicantName'] ?? '').toString(),
       gender: (d['gender'] ?? '').toString(),
